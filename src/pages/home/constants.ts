@@ -7,6 +7,10 @@ export const STEAM_DEFAULT_PATH =
 /** 预设游戏根目录：Wargaming.net Game Center（国际服）。 */
 export const WGC_DEFAULT_PATH = "C:\\Games\\World_of_Warships";
 
+/** 预设游戏根目录：Epic Games（国际服，旧版启动器默认路径）。 */
+export const EPIC_DEFAULT_PATH =
+  "C:\\Program Files\\Epic Games\\WorldofWarships";
+
 /** 预设游戏根目录：Lesta（俄服）。 */
 export const LESTA_DEFAULT_PATH = "C:\\Games\\Korabli";
 

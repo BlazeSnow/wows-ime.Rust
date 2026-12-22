@@ -13,6 +13,7 @@ import {
 import { describeError } from "../../lib/errors";
 import {
   CN360_DEFAULT_PATH,
+  EPIC_DEFAULT_PATH,
   LESTA_DEFAULT_PATH,
   STEAM_DEFAULT_PATH,
   WGC_DEFAULT_PATH,
@@ -94,6 +95,11 @@ export function useGamePaths(): UseGamePaths {
         {
           displayName: t("GamePathOption/Wgc"),
           path: WGC_DEFAULT_PATH,
+          isCustom: false,
+        },
+        {
+          displayName: t("GamePathOption/Epic"),
+          path: EPIC_DEFAULT_PATH,
           isCustom: false,
         },
         {
