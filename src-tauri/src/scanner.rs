@@ -221,7 +221,7 @@ fn profile_description(
     let description =
         unsafe { profiles.GetLanguageProfileDescription(&item.clsid, item.langid, &item.guidProfile) }
             .ok()?;
-    Some(description.to_string())
+    String::try_from(&description).ok()
 }
 
 fn upsert_candidate(

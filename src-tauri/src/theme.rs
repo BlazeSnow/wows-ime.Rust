@@ -22,8 +22,10 @@ pub fn apply_theme<R: Runtime>(app: &AppHandle<R>, dark: bool) {
     let _ = window.set_background_color(Some(tauri::window::Color(r, g, b, 0xff)));
 
     // 原生标题栏按钮配色
+    // tauri 的 hwnd() 来自其依赖的旧版 windows crate，与我们的 HWND 是不同类型，
+    // 但两者都是 *mut c_void 的透明包装，取裸指针重新构造即可。
     if let Ok(hwnd) = window.hwnd() {
-        apply_dark_title_bar(hwnd, dark);
+        apply_dark_title_bar(HWND(hwnd.0), dark);
     }
 }
 
