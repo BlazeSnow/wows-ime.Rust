@@ -90,6 +90,13 @@
 - 镜像配好后 `cargo update` / `cargo build` 均可正常联网执行；`cargo update` 会先拉一次索引，约十几秒。
 - 排查手段：直接用 TCP 探活（`Test-NetConnection index.crates.io -Port 443`）比 cargo 的报错更能定位是网络不通还是 cargo 配置问题。
 
+### windows 0.62 → 0.101 / rusqlite 0.40 → 0.44 升级适配
+
+- `BSTR` 不再实现 `Display`：`GetLanguageProfileDescription` 的返回值改用 `String::try_from(&bstr)` 转换（UTF-16 可能非法，故为 TryFrom）。
+- `window.hwnd()` 返回的是 tauri 依赖的旧版 windows crate 的 `HWND`，与本项目直接依赖的新版 `HWND` 是不同类型；两者同为 `*mut c_void` 的透明包装，取裸指针重新构造（`HWND(hwnd.0)`）即可。
+- rusqlite 的破坏性变更集中在 VTab API，本项目未使用，无需改动。
+- 升级后须跑一次 `cargo test --release panic_is_catchable`，确认 release 下 `catch_unwind` 兜底仍有效。
+
 ## M3 · 前端
 
 - 三步向导用组件内 `step` 状态驱动，不用路由，与原版 `NavigationView` + 页面切换的行为对齐。
