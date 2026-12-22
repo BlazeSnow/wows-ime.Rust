@@ -29,6 +29,7 @@
   "Category/ChineseTraditional": "中文繁体",
   "Category/Japanese": "日文",
   "GamePathOption/Steam": "Steam（国际服）",
+  "GamePathOption/Wgc": "Wargaming.net（国际服）",
   "GamePathOption/Lesta": "Lesta（俄服）",
   "GamePathOption/Cn360": "360（国服）",
   "Dialog/Common/Cancel": "取消",
