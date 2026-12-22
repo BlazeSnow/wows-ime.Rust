@@ -1,6 +1,6 @@
 [package]
 name = "wows-ime"
-version = "2026.10.21"
+version = "2026.12.22"
 description = "《战舰世界》中文输入法配置修改器"
 authors = ["BlazeSnow"]
 edition = "2021"

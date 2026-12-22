@@ -1,7 +1,7 @@
 {
   "name": "wows-ime",
   "private": true,
-  "version": "2026.10.21",
+  "version": "2026.12.22",
   "type": "module",
   "scripts": {
     "dev": "vite",
