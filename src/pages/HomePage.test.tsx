@@ -210,16 +210,17 @@ describe("HomePage 三步向导", () => {
     });
   });
 
-  it("首步列出四个预设游戏路径并默认选中第一个", async () => {
+  it("首步列出五个预设游戏路径并默认选中第一个", async () => {
     await renderHome();
 
     expect(screen.getByText("Steam（国际服）")).toBeInTheDocument();
     expect(screen.getByText("Wargaming.net（国际服）")).toBeInTheDocument();
+    expect(screen.getByText("Epic Games（国际服）")).toBeInTheDocument();
     expect(screen.getByText("Lesta（俄服）")).toBeInTheDocument();
     expect(screen.getByText("360（国服）")).toBeInTheDocument();
 
     const radios = screen.getAllByRole("radio") as HTMLInputElement[];
-    expect(radios).toHaveLength(4);
+    expect(radios).toHaveLength(5);
     expect(radios[0].checked).toBe(true);
   });
 
