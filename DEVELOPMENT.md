@@ -9,6 +9,8 @@ wows-ime（Tauri 2 重构版）的开发索引。**本文件只作索引与速�
 
 本仓库是 wows-ime 的 Tauri 2 重构版（原版为 WinUI 3 应用）。产品定位、红线与对外承诺见 [references/product-spec.md](references/product-spec.md)。
 
+在 `gpui` 分支上，仓库根目录另有独立的 `gpui/` 目录（独立 `[workspace]` 的 Rust crate）：用 `gpui-kit`（原生 GPUI 组件，无 WebView2）复刻同一套业务与界面，说明见 [gpui/README.md](gpui/README.md)。它与 Tauri 版共用 `%APPDATA%\com.blazesnow.wowsime\settings.db`，并直接复用 `src-tauri` 的业务模块源码与测试。
+
 ## 2. 技术栈
 
 | 层 | 选型 | 备注 |
