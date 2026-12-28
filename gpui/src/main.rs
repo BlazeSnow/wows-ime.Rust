@@ -1,6 +1,8 @@
 // MSVC 链接器把「正在创建库 …」写到 stdout，rustc 会把它当成链接器消息警告；
 // 统一在此静音。
 #![allow(linker_messages)]
+// release 按 Windows GUI 子系统链接，双击运行不弹黑色控制台；debug 保留控制台方便看日志
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![recursion_limit = "256"]
 
 mod app;
@@ -45,7 +47,13 @@ fn main() {
     let state = match service::open_app_state() {
         Ok(state) => state,
         Err(error) => {
-            eprintln!("初始化设置数据库失败：{error}");
+            // release 无控制台，必须用弹窗报错，否则双击后静默退出用户无从得知原因
+            rfd::MessageDialog::new()
+                .set_title("WOWS-IME")
+                .set_description(format!("初始化设置数据库失败：{error}"))
+                .set_level(rfd::MessageLevel::Error)
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
             std::process::exit(1);
         }
     };
