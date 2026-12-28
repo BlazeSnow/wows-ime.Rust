@@ -47,8 +47,10 @@ impl WowsApp {
     }
 
     pub(super) fn select_game_path(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.selected_game_path = path.to_string();
-        self.persist_selected_game_path(path, window, cx);
+        if self.selected_game_path != path {
+            self.selected_game_path = path.to_string();
+            self.persist_selected_game_path(path, window, cx);
+        }
         cx.notify();
     }
 
@@ -143,18 +145,31 @@ impl WowsApp {
         let mut list = div().flex().flex_col().gap_2();
 
         for (index, option) in self.game_paths.iter().enumerate() {
-            let path_value = option.path.clone();
+            let row_path = option.path.clone();
             let is_selected = self.selected_game_path == option.path;
             let radio_id = ElementId::Name(format!("game-path-{index}").into());
-            let label_path = path_value.clone();
+            let radio_path = option.path.clone();
+
+            // 只让外层 Stateful 行承担 hover / cursor / 点击，内部文本不放 id 避免嵌套交互目标抢 hover；
+            // Radio 单独包一层拦截冒泡，防止点圆圈与整行点击叠加。
+            let radio_cell = div()
+                .id(ElementId::Name(format!("game-path-radio-wrap-{index}").into()))
+                .flex_shrink_0()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(
+                    Radio::new(radio_id)
+                        .checked(is_selected)
+                        .on_change(cx.listener(move |this, _, window, cx| {
+                            this.select_game_path(&radio_path, window, cx);
+                        })),
+                );
+
             let text_cell = div()
-                .id(ElementId::Name(format!("game-path-label-{index}").into()))
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .items_center()
                 .gap_3()
-                .cursor_pointer()
                 .child(
                     div()
                         .font_weight(FontWeight::MEDIUM)
@@ -169,12 +184,10 @@ impl WowsApp {
                         .overflow_hidden()
                         .text_ellipsis()
                         .child(option.path.clone()),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.select_game_path(&label_path, window, cx);
-                }));
+                );
 
             let mut row = div()
+                .id(ElementId::Name(format!("game-path-row-{index}").into()))
                 .flex()
                 .items_center()
                 .gap_3()
@@ -185,16 +198,10 @@ impl WowsApp {
                 .py_2()
                 .cursor_pointer()
                 .hover(|style| style.bg(row_hover_bg))
-                .child(
-                    Radio::new(radio_id)
-                        .checked(is_selected)
-                        .on_change({
-                            let path_value = path_value.clone();
-                            cx.listener(move |this, _, window, cx| {
-                                this.select_game_path(&path_value, window, cx);
-                            })
-                        }),
-                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.select_game_path(&row_path, window, cx);
+                }))
+                .child(radio_cell)
                 .child(text_cell);
 
             if option.is_custom {
