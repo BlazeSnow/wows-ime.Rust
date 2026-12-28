@@ -1,0 +1,427 @@
+//! 第 2 步：TSF 扫描、输入法勾选、分类调整与自定义项。
+
+use super::*;
+
+impl WowsApp {
+    pub(super) fn start_scan(&mut self, silent: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.scan_in_flight {
+            return;
+        }
+        self.scan_in_flight = true;
+        // 不能拿 window.window_handle() 对根视图 downcast：open_window 会把视图包在 Root 里，
+        // 根视图实体类型是 Root 而不是 WowsApp，downcast 永远失败导致扫描结果静默丢失。
+        // 直接用本实体的 WeakEntity 更新自身；需要 &mut Window 时借外层窗口句柄回调里的 window。
+        let weak_this = cx.weak_entity();
+        let handle = window.window_handle();
+
+        cx.spawn(async move |_this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async {
+                    std::panic::catch_unwind(scanner::scan)
+                        .unwrap_or_else(|_| scanner::generic_failure())
+                })
+                .await;
+            let _ = handle.update(cx, move |_, window, app_cx| {
+                let _ = weak_this.update(app_cx, |this, view_cx| {
+                    this.apply_scan_result(result, silent, window, view_cx);
+                    view_cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn apply_scan_result(
+        &mut self,
+        result: InputMethodScanResult,
+        silent: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.scan_in_flight = false;
+        let warning = result
+            .warning_code
+            .map(|code| i18n::format_warning(&code, &result.warning_arguments.unwrap_or_default()))
+            .unwrap_or_default();
+
+        let count = result.candidates.len();
+        let mut scanned: Vec<ImeItem> = result
+            .candidates
+            .into_iter()
+            .map(|candidate| ImeItem {
+                display_name: candidate.display_name,
+                category: candidate.category,
+                is_custom: false,
+                is_selected: false,
+            })
+            .collect();
+        let customs: Vec<ImeItem> = self
+            .input_methods
+            .iter()
+            .filter(|item| item.is_custom)
+            .cloned()
+            .collect();
+        scanned.extend(customs);
+        self.input_methods = scanned;
+
+        self.merge_saved_custom_ims();
+        self.ensure_category_selects(window, cx);
+        self.scan_outcome = Some((count, warning));
+
+        if !silent {
+            self.report_scan_outcome_now(window, cx);
+        } else if self.step >= 2 {
+            self.report_scan_outcome(window, cx);
+        }
+    }
+
+    pub(super) fn merge_saved_custom_ims(&mut self) {
+        let saved: Vec<PersistedInputMethod> = self
+            .state
+            .db
+            .lock()
+            .map(|conn| storage::load_custom_input_methods(&conn))
+            .unwrap_or_default();
+        for item in saved {
+            if item.display_name.trim().is_empty() {
+                continue;
+            }
+            if self
+                .input_methods
+                .iter()
+                .any(|existing| existing.display_name.to_lowercase() == item.display_name.to_lowercase())
+            {
+                continue;
+            }
+            self.input_methods.push(ImeItem {
+                display_name: item.display_name,
+                category: ImeCategory::from_stored(&item.category),
+                is_custom: true,
+                is_selected: false,
+            });
+        }
+    }
+
+    pub(super) fn ensure_category_selects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let alive: Vec<String> = self
+            .input_methods
+            .iter()
+            .map(|item| item.display_name.clone())
+            .collect();
+        self.category_selects
+            .retain(|key, _| alive.iter().any(|name| name == key));
+
+        for item in &self.input_methods {
+            if self.category_selects.contains_key(&item.display_name) {
+                continue;
+            }
+            let items = Self::category_items();
+            let selected = Self::category_index(item.category);
+            let select = cx.new(|cx| {
+                SelectState::new(items, Some(IndexPath::new(selected)), window, cx)
+            });
+            let name = item.display_name.clone();
+            let sub = cx.subscribe_in(
+                &select,
+                window,
+                move |this, _, event: &SelectEvent<Vec<String>>, window, cx| {
+                    if let SelectEvent::Confirm(Some(value)) = event {
+                        if let Some(category) = Self::category_from_label(value) {
+                            this.change_category(&name, category, window, cx);
+                        }
+                    }
+                },
+            );
+            self._subscriptions.push(sub);
+            self.category_selects.insert(item.display_name.clone(), select);
+        }
+    }
+
+    pub(super) fn change_category(
+        &mut self,
+        name: &str,
+        category: ImeCategory,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for item in &mut self.input_methods {
+            if item.display_name == name {
+                item.category = category;
+            }
+        }
+        self.persist_custom_input_methods(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn persist_custom_input_methods(&self, window: &mut Window, cx: &mut App) {
+        let custom: Vec<PersistedInputMethod> = self
+            .input_methods
+            .iter()
+            .filter(|item| item.is_custom)
+            .map(|item| PersistedInputMethod {
+                display_name: item.display_name.clone(),
+                category: item.category.as_str().to_string(),
+            })
+            .collect();
+        let result = self
+            .state
+            .db
+            .lock()
+            .map_err(|_| "lock".to_string())
+            .and_then(|conn| {
+                storage::save_custom_input_methods(&conn, &custom)
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(error) = result {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Error,
+                i18n::t_args("Status/SaveFailed", &[error]),
+            );
+        }
+    }
+
+    pub(super) fn add_custom_ime(
+        &mut self,
+        display_name: &str,
+        category: ImeCategory,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = display_name.trim();
+        if name.is_empty() {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Warning,
+                i18n::t("Status/ImeNameEmpty"),
+            );
+            return;
+        }
+        if self
+            .input_methods
+            .iter()
+            .any(|item| item.display_name.to_lowercase() == name.to_lowercase())
+        {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Warning,
+                i18n::t("Status/ImeNameExists"),
+            );
+            return;
+        }
+
+        self.input_methods.push(ImeItem {
+            display_name: name.to_string(),
+            category,
+            is_custom: true,
+            is_selected: true,
+        });
+        self.ensure_category_selects(window, cx);
+        self.persist_custom_input_methods(window, cx);
+        push_toast(
+            window,
+            cx,
+            ToastLevel::Success,
+            i18n::t("Status/CustomImeAdded"),
+        );
+        cx.notify();
+    }
+
+    pub(super) fn confirm_delete_ime(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.input_methods.retain(|item| item.display_name != name);
+        self.category_selects.remove(name);
+        self.persist_custom_input_methods(window, cx);
+        push_toast(
+            window,
+            cx,
+            ToastLevel::Success,
+            i18n::t("Status/CustomImeDeleted"),
+        );
+        cx.notify();
+    }
+
+    pub(super) fn report_scan_outcome_now(&self, window: &mut Window, cx: &mut App) {
+        let Some((count, warning)) = self.scan_outcome.clone() else {
+            return;
+        };
+        if count == 0 && !warning.is_empty() {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Warning,
+                i18n::t_args("Status/ScanCompletedNoImeWithWarning", &[warning]),
+            );
+        } else {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Success,
+                i18n::t_args("Status/ScanCompletedWithCount", &[count.to_string()]),
+            );
+        }
+    }
+
+    pub(super) fn report_scan_outcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.scan_notified {
+            return;
+        }
+        if self.scan_in_flight || self.scan_outcome.is_none() {
+            return;
+        }
+        self.scan_notified = true;
+        self.report_scan_outcome_now(window, cx);
+    }
+
+    pub(super) fn selected_ime_count(&self) -> usize {
+        self.input_methods.iter().filter(|item| item.is_selected).count()
+    }
+
+    pub(super) fn selected_ime_definitions(&self) -> Vec<InputMethodDefinition> {
+        self.input_methods
+            .iter()
+            .filter(|item| item.is_selected)
+            .map(|item| InputMethodDefinition {
+                display_name: item.display_name.clone(),
+                category: item.category,
+            })
+            .collect()
+    }
+
+    pub(super) fn render_ime_step(&self, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme();
+        let border_color = theme.border;
+        let muted_fg = theme.muted_foreground;
+        let selected_count = self.selected_ime_count();
+        let total = self.input_methods.len();
+        let all_selected = total > 0 && selected_count == total;
+
+        let header = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_xs()
+            .text_color(muted_fg)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Checkbox::new("ime-select-all")
+                            .checked(all_selected)
+                            .indeterminate(selected_count > 0 && !all_selected)
+                            .on_change(cx.listener(|this, checked, _, cx| {
+                                let value = *checked;
+                                for item in &mut this.input_methods {
+                                    item.is_selected = value;
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(i18n::t("ImeTableHeaderName.Text")),
+            )
+            .child(div().w(px(160.)).child(i18n::t("ImeTableHeaderCategory.Text")))
+            .child(div().w(px(80.)).child(i18n::t("ImeTableHeaderAction.Text")));
+
+        let mut rows = div().id("ime-list-scroll").flex().flex_col().gap_1().max_h(px(360.)).overflow_y_scroll();
+        for (index, item) in self.input_methods.iter().enumerate() {
+            let name_for_toggle = item.display_name.clone();
+            let mut name_cell = div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    Checkbox::new(ElementId::Name(format!("ime-check-{index}").into()))
+                        .checked(item.is_selected)
+                        .on_change(cx.listener(move |this, checked, _, cx| {
+                            for item in &mut this.input_methods {
+                                if item.display_name == name_for_toggle {
+                                    item.is_selected = *checked;
+                                }
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(div().overflow_hidden().text_ellipsis().child(item.display_name.clone()));
+
+            if !item.is_custom {
+                name_cell = name_cell.child(Tag::secondary().xsmall().child(i18n::t("Ime/SystemSource")));
+            }
+
+            let select_element: AnyElement = self
+                .category_selects
+                .get(&item.display_name)
+                .map(|select| Select::new(select).small().w_full().into_any_element())
+                .unwrap_or_else(|| div().into_any_element());
+
+            let mut action_cell = div().w(px(80.)).flex().justify_end();
+            if item.is_custom {
+                let option_for_dialog = item.clone();
+                action_cell = action_cell.child(
+                    Button::new(ElementId::Name(format!("delete-ime-{index}").into()))
+                        .ghost()
+                        .xsmall()
+                        .label(i18n::t("DeleteCustomImeButtonTemplate.Content"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.request_delete_ime(option_for_dialog.clone(), window, cx);
+                        })),
+                );
+            }
+
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(border_color)
+                    .px_3()
+                    .py_1p5()
+                    .child(name_cell)
+                    .child(div().w(px(160.)).child(select_element))
+                    .child(action_cell),
+            );
+        }
+
+        let buttons = div()
+            .flex()
+            .gap_2()
+            .child(
+                Button::new("add-custom-ime")
+                    .outline()
+                    .icon(gpui_kit::assets::IconName::Plus)
+                    .label(i18n::t("AddCustomImeButton.Content"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_add_ime_dialog(window, cx);
+                    })),
+            )
+            .child(
+                Button::new("rescan-ime")
+                    .outline()
+                    .disabled(self.scan_in_flight)
+                    .icon(gpui_kit::assets::IconName::RefreshCw)
+                    .label(i18n::t("RefreshImeButton.Content"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.scan_notified = true;
+                        this.start_scan(false, window, cx);
+                    })),
+            );
+
+        Self::card(
+            i18n::t("ImeSectionTitle.Text"),
+            None,
+            None,
+            div().flex().flex_col().gap_3().child(header).child(rows).child(buttons),
+            cx,
+        )
+    }
+}

@@ -1,0 +1,243 @@
+//! 第 1 步：游戏路径选择、增删与持久化。
+
+use super::*;
+
+impl WowsApp {
+    pub(super) fn persist_selected_game_path(&self, path: &str, window: &mut Window, cx: &mut App) {
+        if let Err(error) = service::save_selected_game_path(&self.state, path) {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Error,
+                i18n::t_args("Status/SaveFailed", &[error.to_string()]),
+            );
+        }
+    }
+
+    pub(super) fn persist_custom_game_paths(&self, window: &mut Window, cx: &mut App) -> bool {
+        let custom: Vec<PersistedGamePath> = self
+            .game_paths
+            .iter()
+            .filter(|option| option.is_custom)
+            .map(|option| PersistedGamePath {
+                display_name: option.display_name.clone(),
+                path: option.path.clone(),
+            })
+            .collect();
+        let result = self
+            .state
+            .db
+            .lock()
+            .map_err(|_| "lock".to_string())
+            .and_then(|conn| {
+                storage::save_custom_game_paths(&conn, &custom).map_err(|error| error.to_string())
+            });
+        match result {
+            Ok(()) => true,
+            Err(error) => {
+                push_toast(
+                    window,
+                    cx,
+                    ToastLevel::Error,
+                    i18n::t_args("Status/SaveFailed", &[error]),
+                );
+                false
+            }
+        }
+    }
+
+    pub(super) fn select_game_path(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected_game_path = path.to_string();
+        self.persist_selected_game_path(path, window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn add_custom_game_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(picked) = rfd::FileDialog::new().pick_folder() else {
+            return;
+        };
+        let path = picked.to_string_lossy().trim().to_string();
+        if path.is_empty() {
+            return;
+        }
+
+        if let Some(existing) = self
+            .game_paths
+            .iter()
+            .find(|option| option.path.to_lowercase() == path.to_lowercase())
+        {
+            let existing_path = existing.path.clone();
+            self.select_game_path(&existing_path, window, cx);
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Info,
+                i18n::t("Status/CustomGamePathExists"),
+            );
+            return;
+        }
+
+        let name = std::path::Path::new(&path)
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| path.clone());
+        self.game_paths.push(GamePathOption {
+            display_name: name,
+            path: path.clone(),
+            is_custom: true,
+        });
+        self.select_game_path(&path, window, cx);
+        if self.persist_custom_game_paths(window, cx) {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Success,
+                i18n::t("Status/CustomGamePathAdded"),
+            );
+        }
+        cx.notify();
+    }
+
+    pub(super) fn open_game_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_game_path.is_empty() {
+            return;
+        }
+        if open::that(&self.selected_game_path).is_err() {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Error,
+                i18n::t_args("Status/OpenDirectoryFailed", &[self.selected_game_path.clone()]),
+            );
+        }
+    }
+
+    pub(super) fn confirm_delete_game_path(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let was_selected = self.selected_game_path == path;
+        self.game_paths.retain(|option| option.path != path);
+        self.persist_custom_game_paths(window, cx);
+        if was_selected {
+            let fallback = self
+                .game_paths
+                .first()
+                .map(|option| option.path.clone())
+                .unwrap_or_default();
+            self.selected_game_path = fallback.clone();
+            self.persist_selected_game_path(&fallback, window, cx);
+        }
+        push_toast(
+            window,
+            cx,
+            ToastLevel::Success,
+            i18n::t("Status/CustomGamePathDeleted"),
+        );
+        cx.notify();
+    }
+
+    pub(super) fn render_game_path_step(&self, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme();
+        let border_color = theme.border;
+        let muted_fg = theme.muted_foreground;
+        let mut list = div().flex().flex_col().gap_2();
+
+        for (index, option) in self.game_paths.iter().enumerate() {
+            let path_value = option.path.clone();
+            let is_selected = self.selected_game_path == option.path;
+            let radio_id = ElementId::Name(format!("game-path-{index}").into());
+            let label_path = path_value.clone();
+            let text_cell = div()
+                .id(ElementId::Name(format!("game-path-label-{index}").into()))
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap_3()
+                .cursor_pointer()
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .flex_shrink_0()
+                        .child(option.display_name.clone()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(muted_fg)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(option.path.clone()),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.select_game_path(&label_path, window, cx);
+                }));
+
+            let mut row = div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .rounded_lg()
+                .border_1()
+                .border_color(border_color)
+                .px_3()
+                .py_2()
+                .child(
+                    Radio::new(radio_id)
+                        .checked(is_selected)
+                        .on_change({
+                            let path_value = path_value.clone();
+                            cx.listener(move |this, _, window, cx| {
+                                this.select_game_path(&path_value, window, cx);
+                            })
+                        }),
+                )
+                .child(text_cell);
+
+            if option.is_custom {
+                let option_to_delete = option.clone();
+                row = row.child(
+                    Button::new(ElementId::Name(format!("delete-path-{index}").into()))
+                        .ghost()
+                        .xsmall()
+                        .label(i18n::t("DeleteCustomGamePathButtonTemplate.Content"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.request_delete_game_path(option_to_delete.clone(), window, cx);
+                        })),
+                );
+            }
+            list = list.child(row);
+        }
+
+        let buttons = div()
+            .flex()
+            .gap_2()
+            .child(
+                Button::new("add-custom-path")
+                    .outline()
+                    .icon(gpui_kit::assets::IconName::Plus)
+                    .label(i18n::t("AddCustomGamePathButton.Content"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.add_custom_game_path(window, cx);
+                    })),
+            )
+            .child(
+                Button::new("open-game-folder")
+                    .outline()
+                    .disabled(self.selected_game_path.is_empty())
+                    .icon(gpui_kit::assets::IconName::FolderOpen)
+                    .label(i18n::t("OpenFolderButton.Content"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_game_folder(window, cx);
+                    })),
+            );
+
+        Self::card(
+            i18n::t("GameRootLabel.Text"),
+            Some(i18n::t("GamePathSectionHint.Text")),
+            Some(gpui_kit::assets::IconName::Folder),
+            div().flex().flex_col().gap_3().child(list).child(buttons),
+            cx,
+        )
+    }
+}

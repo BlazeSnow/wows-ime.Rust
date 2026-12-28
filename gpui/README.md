@@ -36,6 +36,6 @@ cargo test --release panic_is_catchable   # 验证 release 下 catch_unwind 兜�
 
 - `Cargo.toml`：独立包（`wows-ime-gpui`）与独立 `[workspace]`，不参与 `src-tauri` 构建；`panic = "unwind"` 与 Tauri 版一样必须保留。
 - `src/main.rs`：初始化数据库/语言/主题并打开窗口（默认 1000×720，最小 860×600）。
-- `src/app.rs`：`WowsApp` 主视图与全部交互逻辑。
+- `src/app.rs`：`WowsApp` 数据结构、构造、通用小工具与主框架渲染；细分逻辑在 `src/app/` 下：`game_path.rs`（第 1 步）、`input_method.rs`（第 2 步与扫描）、`steps.rs`（步骤条与第 3 步写入）、`dialogs.rs`（弹窗）、`settings.rs`（设置页与语言切换）、`tests.rs`（无头 UI 测试）。
 - `src/i18n.rs`：三语 JSON 查找、`auto` 系统语言探测、扫描警告格式化。
 - `src/service.rs`：数据目录、库初始化与迁移、语言偏好读写、配置写入校验顺序。

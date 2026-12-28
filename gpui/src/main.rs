@@ -33,7 +33,8 @@ fn main() {
     let native_title = i18n::t("AppDisplayName");
 
     gpui_kit::application()
-        .with_assets(assets::Assets)
+        // AllAssets 内嵌完整 Lucide 图标包（默认 Assets 只含部分图标子集）
+        .with_assets(assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             Theme::sync_system_appearance(None, cx);
