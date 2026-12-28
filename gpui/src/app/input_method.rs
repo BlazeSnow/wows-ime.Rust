@@ -295,6 +295,7 @@ impl WowsApp {
         let theme = cx.theme();
         let border_color = theme.border;
         let muted_fg = theme.muted_foreground;
+        let row_hover_bg = theme.list_hover;
         let selected_count = self.selected_ime_count();
         let total = self.input_methods.len();
         let all_selected = total > 0 && selected_count == total;
@@ -302,8 +303,10 @@ impl WowsApp {
         let header = div()
             .flex()
             .items_center()
-            .gap_2()
-            .text_xs()
+            .gap_3()
+            .px_4()
+            .pb_1()
+            .text_sm()
             .text_color(muted_fg)
             .child(
                 div()
@@ -326,34 +329,50 @@ impl WowsApp {
                     )
                     .child(i18n::t("ImeTableHeaderName.Text")),
             )
-            .child(div().w(px(160.)).child(i18n::t("ImeTableHeaderCategory.Text")))
-            .child(div().w(px(80.)).child(i18n::t("ImeTableHeaderAction.Text")));
+            .child(div().w(px(180.)).child(i18n::t("ImeTableHeaderCategory.Text")))
+            .child(div().w(px(96.)).child(i18n::t("ImeTableHeaderAction.Text")));
 
-        let mut rows = div().id("ime-list-scroll").flex().flex_col().gap_1().max_h(px(360.)).overflow_y_scroll();
+        let mut rows = div()
+            .id("ime-list-scroll")
+            .flex()
+            .flex_col()
+            .gap_2()
+            .max_h(px(420.))
+            .overflow_y_scroll()
+            .pr_1();
         for (index, item) in self.input_methods.iter().enumerate() {
-            let name_for_toggle = item.display_name.clone();
-            let mut name_cell = div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap_2()
+            let name_for_checkbox = item.display_name.clone();
+            let name_for_row_toggle = item.display_name.clone();
+
+            // Checkbox 不阻止点击冒泡：单独包一层拦截，避免与整行点击叠加造成切换两次
+            let checkbox_cell = div()
+                .id(ElementId::Name(format!("ime-check-wrap-{index}").into()))
+                .flex_shrink_0()
+                .on_click(|_, _, cx| cx.stop_propagation())
                 .child(
                     Checkbox::new(ElementId::Name(format!("ime-check-{index}").into()))
                         .checked(item.is_selected)
                         .on_change(cx.listener(move |this, checked, _, cx| {
                             for item in &mut this.input_methods {
-                                if item.display_name == name_for_toggle {
+                                if item.display_name == name_for_checkbox {
                                     item.is_selected = *checked;
                                 }
                             }
                             cx.notify();
                         })),
-                )
-                .child(div().overflow_hidden().text_ellipsis().child(item.display_name.clone()));
+                );
+
+            let mut name_area = div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(checkbox_cell)
+                .child(div().text_base().overflow_hidden().text_ellipsis().child(item.display_name.clone()));
 
             if !item.is_custom {
-                name_cell = name_cell.child(Tag::secondary().xsmall().child(i18n::t("Ime/SystemSource")));
+                name_area = name_area.child(Tag::secondary().xsmall().child(i18n::t("Ime/SystemSource")));
             }
 
             let select_element: AnyElement = self
@@ -362,13 +381,13 @@ impl WowsApp {
                 .map(|select| Select::new(select).small().w_full().into_any_element())
                 .unwrap_or_else(|| div().into_any_element());
 
-            let mut action_cell = div().w(px(80.)).flex().justify_end();
+            let mut action_cell = div().w(px(96.)).flex().justify_end();
             if item.is_custom {
                 let option_for_dialog = item.clone();
                 action_cell = action_cell.child(
                     Button::new(ElementId::Name(format!("delete-ime-{index}").into()))
                         .ghost()
-                        .xsmall()
+                        .small()
                         .label(i18n::t("DeleteCustomImeButtonTemplate.Content"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.request_delete_ime(option_for_dialog.clone(), window, cx);
@@ -378,23 +397,46 @@ impl WowsApp {
 
             rows = rows.child(
                 div()
+                    .id(ElementId::Name(format!("ime-row-{index}").into()))
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_3()
                     .rounded_lg()
                     .border_1()
                     .border_color(border_color)
-                    .px_3()
-                    .py_1p5()
-                    .child(name_cell)
-                    .child(div().w(px(160.)).child(select_element))
-                    .child(action_cell),
+                    .px_4()
+                    .py_3()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(row_hover_bg))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        for item in &mut this.input_methods {
+                            if item.display_name == name_for_row_toggle {
+                                item.is_selected = !item.is_selected;
+                            }
+                        }
+                        cx.notify();
+                    }))
+                    .child(name_area)
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("ime-select-cell-{index}").into()))
+                            .w(px(180.))
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .child(select_element),
+                    )
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("ime-action-cell-{index}").into()))
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .child(action_cell),
+                    ),
             );
         }
 
         let buttons = div()
             .flex()
-            .gap_2()
+            .gap_3()
+            .pt_1()
             .child(
                 Button::new("add-custom-ime")
                     .outline()
@@ -420,7 +462,7 @@ impl WowsApp {
             i18n::t("ImeSectionTitle.Text"),
             None,
             None,
-            div().flex().flex_col().gap_3().child(header).child(rows).child(buttons),
+            div().flex().flex_col().gap_4().child(header).child(rows).child(buttons),
             cx,
         )
     }
