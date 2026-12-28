@@ -14,11 +14,32 @@ mod service;
 mod state;
 mod storage;
 
+use std::borrow::Cow;
+
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::theme::Theme;
 use gpui_kit::*;
 
 use app::WowsApp;
+
+const APP_ICON_ASSET: &str = "app-icon.png";
+const APP_ICON_PNG: &[u8] = include_bytes!("../../src-tauri/icons/128x128.png");
+
+/// 组合资源源：软件自带图标走内嵌字节，Lucide 等组件图标全部委托给 GPUI Kit 的完整图标包。
+struct AppAssets;
+
+impl gpui_kit::AssetSource for AppAssets {
+    fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        if path == APP_ICON_ASSET {
+            return Ok(Some(Cow::Borrowed(APP_ICON_PNG)));
+        }
+        assets::AllAssets.load(path)
+    }
+
+    fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
+        assets::AllAssets.list(path)
+    }
+}
 
 fn main() {
     let state = match service::open_app_state() {
@@ -34,8 +55,8 @@ fn main() {
     let native_title = i18n::t("AppDisplayName");
 
     gpui_kit::application()
-        // AllAssets 内嵌完整 Lucide 图标包（默认 Assets 只含部分图标子集）
-        .with_assets(assets::AllAssets)
+        // AllAssets 内嵌完整 Lucide 图标包（默认 Assets 只含部分图标子集），外加软件自带图标
+        .with_assets(AppAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             Theme::sync_system_appearance(None, cx);

@@ -364,7 +364,7 @@ impl Render for WowsApp {
                             .gap_2()
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
-                            .child(Icon::new(gpui_kit::assets::IconName::Ship).size_4())
+                            .child(img(crate::APP_ICON_ASSET).w(px(20.)).h(px(20.)))
                             .child(i18n::t("App/Title")),
                     ),
             )
