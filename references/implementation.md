@@ -110,6 +110,7 @@
 - 商店包身份沿用原 WinUI 3 版本的 `BlazeSnow.WOWS-IME`，商店列表得以延续；打包脚本与清单模板参照 `MessagesEncrypter` 的成熟方案移植。
 - 商店图标资源直接复用原 WinUI 3 项目的 `Assets`（含 `scale` / `targetsize` / `altform-unplated` 全部变体），并补齐清单按裸文件名引用所需的副本。
 - `make-msix.ps1` 默认从 `package.json` 取版本号并补足四段式；`makeappx bundle` 必须显式传 `/bv`，否则 bundle 版本会取打包时刻的 UTC 时间，与包内版本不一致。
+- `make-msix.ps1` 开头固定 `[Console]::OutputEncoding` 为 UTF-8：否则中文机器控制台代码页为 GBK，PowerShell 5.1 与 pwsh 7 都会把 `cargo metadata` 的中文 description 解码成乱码，`ConvertFrom-Json` 报错（本机实测 `pnpm msix` 走 PS 5.1 必现）。x64 打包与 bundle 版本已在本地用 Windows SDK 实测通过；本机未装 ARM64 C++ 交叉编译工具链（`Hostx64/arm64/cl.exe`），arm64 依赖 CI 构建。
 - GitHub Actions 在推送 `v*` tag 时构建 x64 + arm64 并发布 `.msixbundle`。
 
 ## 图标资源
@@ -135,7 +136,6 @@ pnpm icons     # = icons:store + tauri icon assets/icon-square.png
 
 ## 待办
 
-- msixbundle 实际打包未实测：本机未安装 Windows SDK（缺 `makeappx` / `makepri`）。
 - 旧 WinUI 3 版本真实数据的迁移实测。
 
 ## 脚本编码约定
