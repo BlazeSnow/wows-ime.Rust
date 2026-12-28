@@ -17,6 +17,7 @@ src-tauri/icons/ios/
 # MSIX 打包中间产物与输出
 msix/out/
 gpui/msix/out/
+gpui/out/
 
 # 日志
 logs/

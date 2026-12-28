@@ -40,6 +40,18 @@ GPUI Kit 只产出原生 exe，MSIX 打包由本目录的 `make-msix.ps1` 完成
 - 打包后文件在 `gpui/msix/out/`，不会触碰 Tauri 版的 `msix/out/`。
 - 注意包身份与商店版一致（`BlazeSnow.WOWS-IME`）。MSIX 安装包内 Windows 会把 `%APPDATA%` 重定向到包私有 `LocalCache` 目录，因此 **MSIX 包之间共享数据库**（与商店版共享），而直接运行的未打包 exe 写真实 `%APPDATA%\com.blazesnow.wowsime`。未签名包本地直接双击安装会被系统拒绝，本地体验用 `cargo build --release` 的原生 exe，商店发布走签名流程。
 
+## 绿色单文件分发（小范围测试）
+
+不需要商店身份、不经过 MSIX 时，编译出的单个原生 exe 即可直接分发（自包含、无需 WebView2 Runtime 与外部 DLL），改名叫 `wows-ime.exe` 或直接发送均可：
+
+```powershell
+cargo build --release
+New-Item -ItemType Directory -Force -Path "out" | Out-Null
+Copy-Item "target\release\wows-ime-gpui.exe" "out\wows-ime.exe"
+```
+
+便携 exe 直接使用真实 `%APPDATA%\com.blazesnow.wowsime\settings.db`，首次运行会自动尝试迁移旧 WinUI 3 MSIX 版的 LocalState 数据。若需邮件/IM 压缩传输，用系统右键「压缩为 ZIP 文件」手动打包即可（24 MB 可压到约 9.4 MB）。
+
 ## 编译运行（原生 exe）
 
 ```powershell
