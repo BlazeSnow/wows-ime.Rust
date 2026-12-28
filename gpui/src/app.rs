@@ -18,7 +18,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 
 use gpui_kit::component::{
-    ActiveTheme, Disableable, Icon, IndexPath, Sizable, WindowExt,
+    ActiveTheme, Disableable, Icon, IndexPath, Sizable, TitleBar, WindowExt,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     input::{Input, InputState},
@@ -354,12 +354,19 @@ impl Render for WowsApp {
             .text_color(foreground)
             .text_sm()
             .child(
-                div()
-                    .border_b_1()
-                    .border_color(border)
-                    .px_5()
-                    .py_3()
-                    .child(div().text_base().font_weight(FontWeight::MEDIUM).child(i18n::t("App/Title"))),
+                // 唯一标题栏：左侧展示功能描述标题，右侧由 TitleBar 绘制系统风格的最小化/最大化/关闭按钮
+                TitleBar::new()
+                    .h(px(40.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(Icon::new(gpui_kit::assets::IconName::Ship).size_4())
+                            .child(i18n::t("App/Title")),
+                    ),
             )
             .child(
                 div()

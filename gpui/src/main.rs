@@ -14,6 +14,7 @@ mod service;
 mod state;
 mod storage;
 
+use gpui_kit::component::TitleBar;
 use gpui_kit::component::theme::Theme;
 use gpui_kit::*;
 
@@ -39,20 +40,18 @@ fn main() {
             gpui_kit::init(cx);
             Theme::sync_system_appearance(None, cx);
 
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(1000.), px(720.)),
-                    cx,
-                ))),
-                window_min_size: Some(size(px(860.), px(600.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some(native_title.into()),
-                    appears_transparent: false,
-                    traffic_light_position: None,
-                }),
-                ..WindowOptions::default()
-            };
+            // 单条自定义标题栏：隐藏系统原生标题栏，由 TitleBar 组件绘制标题与窗口按钮；
+            // WindowControlArea 在 Windows 走 HTCAPTION / HTMINBUTTON 等系统命中测试。
+            let mut options = TitleBar::window_options();
+            options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1000.), px(720.)),
+                cx,
+            )));
+            options.window_min_size = Some(size(px(860.), px(600.)));
+            if let Some(titlebar) = options.titlebar.as_mut() {
+                titlebar.title = Some(native_title.into());
+            }
 
             open_window(options, cx, move |window, cx| {
                 cx.new(|cx| WowsApp::new(state, window, cx))
