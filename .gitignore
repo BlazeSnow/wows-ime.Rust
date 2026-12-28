@@ -7,6 +7,7 @@ coverage/
 
 # Rust / Tauri 构建产物
 src-tauri/target/
+gpui/target/
 src-tauri/gen/schemas/
 
 # 仅支持 Windows，忽略 tauri icon 生成的移动端图标

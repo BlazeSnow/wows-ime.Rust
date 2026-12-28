@@ -1,0 +1,41 @@
+# wows-ime GPUI 原生版
+
+用 [GPUI Kit](https://gpui-kit.com/)（基于 Zed GPUI 的原生 Rust 桌面 UI）复刻 `wows-ime`，**不依赖 Tauri / WebView2**，启动后是一个纯原生 Win32 窗口。
+
+## 与 Tauri 版的关系
+
+- 业务层模块（`gameconfig`、`scanner`、`storage`、`models`、`language`、`error`、`state`）直接从 `src-tauri/src` 移植，连同单元测试一起保留，生成的 `ime_config.xml` 与 WinUI 3 / Tauri 版完全一致（UTF-8 无 BOM、分组顺序简→日→繁）。
+- **共用同一个数据库**：数据目录沿用 Tauri 版的 `%APPDATA%\com.blazesnow.wowsime\settings.db`，所以从 Tauri 版切换到 GPUI 版会自动沿用已选路径、自定义游戏路径、自定义输入法和语言偏好；旧 WinUI 3 版数据迁移逻辑同样保留。
+- 界面结构对齐原版本：左侧「主页 / 设置」导航（切页保留向导状态），主页三步向导、toast 通知、覆盖/新增确认弹窗、自定义路径与自定义输入法增删、设置页语言切换（立即生效）与官网/仓库/版本卡片。
+- 多语言复用 `src/locales/*.json`（复制到本目录 `locales/`，根目录文案变动时需同步复制过来；单测校验 96 键完整），用 Rust 端查找器支持扁平键与 `{0}` 占位符；同时调用 `gpui-kit` 的 `set_locale` 让组件内置文案跟随语言。
+- 窗口图标通过 `build.rs` + `winresource` 嵌入 exe；PerMonitorV2 DPI 感知与应用清单由 GPUI 平台层自带（不要再重复嵌清单，否则链接报 CVT1100 资源重复）。
+
+## 构建与运行
+
+前置条件（Windows）：
+
+- Rust `1.100+`（msvc 工具链）与 Visual Studio 2022 C++ 构建工具
+- CMake：若本机没有独立安装，可使用 Visual Studio 自带的那份加入 `PATH`：
+
+```powershell
+$vsDir = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+$env:Path = "$vsDir\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;$env:Path"
+```
+
+在本目录执行：
+
+```powershell
+cargo run --release        # 编译并启动（首次编译 gpui 约需几分钟）
+cargo test                 # 76 个测试：后端业务、本地化、写入校验，以及 2 个 GPUI 无头 UI 测试（驱动 WowsApp 三步向导/弹窗/多语言并验证写盘）
+cargo test --release panic_is_catchable   # 验证 release 下 catch_unwind 兜底仍有效
+```
+
+测试小提示：在使用 `#[gpui::test]` 的模块里不要 `use super::*` / `use gpui_kit::*`——它们会把宏名 `test` 带进作用域，让宏内部生成的裸 `#[test]` 解析成宏自身造成无限自递归（本仓库已在 `app.rs` 测试模块里避坑并注释说明）。
+
+## 目录说明
+
+- `Cargo.toml`：独立包（`wows-ime-gpui`）与独立 `[workspace]`，不参与 `src-tauri` 构建；`panic = "unwind"` 与 Tauri 版一样必须保留。
+- `src/main.rs`：初始化数据库/语言/主题并打开窗口（默认 1000×720，最小 860×600）。
+- `src/app.rs`：`WowsApp` 主视图与全部交互逻辑。
+- `src/i18n.rs`：三语 JSON 查找、`auto` 系统语言探测、扫描警告格式化。
+- `src/service.rs`：数据目录、库初始化与迁移、语言偏好读写、配置写入校验顺序。
