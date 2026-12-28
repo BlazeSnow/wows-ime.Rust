@@ -304,8 +304,7 @@ impl WowsApp {
             .flex()
             .items_center()
             .gap_3()
-            .px_4()
-            .pb_1()
+            .px_3()
             .text_sm()
             .text_color(muted_fg)
             .child(
@@ -337,9 +336,8 @@ impl WowsApp {
             .flex()
             .flex_col()
             .gap_2()
-            .max_h(px(420.))
-            .overflow_y_scroll()
-            .pr_1();
+            .max_h(px(384.))
+            .overflow_y_scroll();
         for (index, item) in self.input_methods.iter().enumerate() {
             let name_for_checkbox = item.display_name.clone();
             let name_for_row_toggle = item.display_name.clone();
@@ -367,9 +365,9 @@ impl WowsApp {
                 .min_w_0()
                 .flex()
                 .items_center()
-                .gap_3()
+                .gap_2()
                 .child(checkbox_cell)
-                .child(div().text_base().overflow_hidden().text_ellipsis().child(item.display_name.clone()));
+                .child(div().overflow_hidden().text_ellipsis().child(item.display_name.clone()));
 
             if !item.is_custom {
                 name_area = name_area.child(Tag::secondary().xsmall().child(i18n::t("Ime/SystemSource")));
@@ -404,8 +402,8 @@ impl WowsApp {
                     .rounded_lg()
                     .border_1()
                     .border_color(border_color)
-                    .px_4()
-                    .py_3()
+                    .px_3()
+                    .py_2()
                     .cursor_pointer()
                     .hover(|style| style.bg(row_hover_bg))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -435,8 +433,7 @@ impl WowsApp {
 
         let buttons = div()
             .flex()
-            .gap_3()
-            .pt_1()
+            .gap_2()
             .child(
                 Button::new("add-custom-ime")
                     .outline()
@@ -462,7 +459,7 @@ impl WowsApp {
             i18n::t("ImeSectionTitle.Text"),
             None,
             None,
-            div().flex().flex_col().gap_4().child(header).child(rows).child(buttons),
+            div().flex().flex_col().gap_3().child(header).child(rows).child(buttons),
             cx,
         )
     }

@@ -139,6 +139,7 @@ impl WowsApp {
         let theme = cx.theme();
         let border_color = theme.border;
         let muted_fg = theme.muted_foreground;
+        let row_hover_bg = theme.list_hover;
         let mut list = div().flex().flex_col().gap_2();
 
         for (index, option) in self.game_paths.iter().enumerate() {
@@ -182,6 +183,8 @@ impl WowsApp {
                 .border_color(border_color)
                 .px_3()
                 .py_2()
+                .cursor_pointer()
+                .hover(|style| style.bg(row_hover_bg))
                 .child(
                     Radio::new(radio_id)
                         .checked(is_selected)
