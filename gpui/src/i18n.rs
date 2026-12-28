@@ -1,0 +1,163 @@
+//! 多语言支持：直接复用原仓库 `src/locales/*.json` 三份资源（扁平键、`{0}` 占位符）。
+//!
+//! 与前端 i18next 的行为对齐：
+//! - 键名不做分隔符解析（含 `.` 与 `/`）；
+//! - 当前语言查不到时回退简体中文，再回退原始键名（warning 格式化据此判断回退）；
+//! - `auto` 语言偏好按 Windows 用户界面语言（`GetUserDefaultUILanguage`）推断，规则与前端一致。
+
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
+
+use crate::language;
+
+const ZH_HANS: &str = include_str!("../locales/zh-Hans.json");
+const ZH_HANT: &str = include_str!("../locales/zh-Hant.json");
+const JA: &str = include_str!("../locales/ja.json");
+
+static TABLES: OnceLock<HashMap<&'static str, HashMap<String, String>>> = OnceLock::new();
+static CURRENT: RwLock<&'static str> = RwLock::new(language::CHINESE_SIMPLIFIED);
+
+#[cfg(test)]
+pub(crate) static TEST_LANG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn tables() -> &'static HashMap<&'static str, HashMap<String, String>> {
+    TABLES.get_or_init(|| {
+        let mut map = HashMap::new();
+        for (code, raw) in [
+            (language::CHINESE_SIMPLIFIED, ZH_HANS),
+            (language::CHINESE_TRADITIONAL, ZH_HANT),
+            (language::JAPANESE, JA),
+        ] {
+            let parsed: HashMap<String, String> =
+                serde_json::from_str(raw).expect("locale JSON must be valid");
+            map.insert(code, parsed);
+        }
+        map
+    })
+}
+
+/// 当前生效语言（`zh-Hans` / `zh-Hant` / `ja`）。
+pub fn current_language() -> &'static str {
+    *CURRENT.read().expect("i18n lock poisoned")
+}
+
+/// 按语言偏好（`auto` 或三种显式语言）解析生效语言并切换。
+pub fn apply_preference(preference: &str) -> &'static str {
+    let mode = language::normalize_mode(preference);
+    let resolved = if mode == language::AUTOMATIC {
+        resolve_system_language()
+    } else {
+        mode
+    };
+    *CURRENT.write().expect("i18n lock poisoned") = resolved;
+    gpui_kit::component::set_locale(match resolved {
+        language::CHINESE_TRADITIONAL => "zh-TW",
+        language::JAPANESE => "ja",
+        _ => "zh-CN",
+    });
+    resolved
+}
+
+/// 读取系统语言对应的界面语言；规则与前端 `resolveSystemLanguage` 一致。
+pub fn resolve_system_language() -> &'static str {
+    let lang_id = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FFF;
+    match lang_id {
+        0x0404 | 0x0C04 | 0x1404 => language::CHINESE_TRADITIONAL,
+        0x0411 => language::JAPANESE,
+        _ => language::CHINESE_SIMPLIFIED,
+    }
+}
+
+fn lookup<'a>(table: &'a HashMap<String, String>, key: &str) -> Option<&'a str> {
+    table.get(key).map(String::as_str)
+}
+
+fn lookup_raw(key: &str) -> Option<&'static str> {
+    let tables = tables();
+    let current = current_language();
+    tables
+        .get(current)
+        .and_then(|t| lookup(t, key))
+        .or_else(|| tables.get(language::CHINESE_SIMPLIFIED).and_then(|t| lookup(t, key)))
+}
+
+fn substitute(template: &str, args: &[String]) -> String {
+    let mut out = template.to_string();
+    for (index, value) in args.iter().enumerate().rev() {
+        out = out.replace(&format!("{{{index}}}"), value);
+    }
+    out
+}
+
+/// 翻译文案，未命中返回键名本身（与 i18next 一致）。
+pub fn t(key: &str) -> String {
+    lookup_raw(key).unwrap_or(key).to_string()
+}
+
+/// 翻译带 `{0}` 占位符的文案。
+pub fn t_args(key: &str, args: &[String]) -> String {
+    substitute(&t(key), args)
+}
+
+/// 扫描警告码格式化：本地化键存在时返回翻译，否则回退原始警告码（与前端 `formatWarning` 一致）。
+pub fn format_warning(code: &str, args: &[String]) -> String {
+    let tables = tables();
+    let current = current_language();
+    let found = tables
+        .get(current)
+        .and_then(|t| lookup(t, code))
+        .or_else(|| {
+            tables
+                .get(language::CHINESE_SIMPLIFIED)
+                .and_then(|t| lookup(t, code))
+        });
+    match found {
+        Some(template) => substitute(template, args),
+        None => code.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::TEST_LANG_LOCK as LANG_LOCK;
+
+    #[test]
+    fn three_locales_load_and_have_all_96_keys() {
+        let tables = tables();
+        for code in ["zh-Hans", "zh-Hant", "ja"] {
+            assert_eq!(tables[code].len(), 96, "{code} key count");
+        }
+    }
+
+    #[test]
+    fn placeholder_substitution_handles_multiple_args() {
+        assert_eq!(
+            substitute("确定要删除“{0}”吗？\n{1}", &["路径A".into(), "C:\\A".into()]),
+            "确定要删除“路径A”吗？\nC:\\A"
+        );
+    }
+
+    #[test]
+    fn apply_preference_switches_language_immediately() {
+        let _guard = LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        apply_preference("zh-Hant");
+        assert_eq!(t("Nav/Home"), "主頁");
+        apply_preference("ja");
+        assert_eq!(t("Nav/Home"), "ホーム");
+        apply_preference("zh-Hans");
+        assert_eq!(t("Nav/Home"), "主页");
+        apply_preference("auto");
+    }
+
+    #[test]
+    fn unknown_warning_falls_back_to_raw_code() {
+        let _guard = LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        apply_preference("zh-Hans");
+        assert_eq!(format_warning("Tsf/Unknown", &[]), "Tsf/Unknown");
+        assert_eq!(
+            format_warning("Tsf/GetLanguageListFailed", &["0x80004005".into()]),
+            "GetLanguageList 失败: 0x80004005"
+        );
+    }
+}
