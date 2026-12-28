@@ -21,7 +21,7 @@ windows = { version = "0.101", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_TextServices",
 ] }
-rfd = "0.15"
+rfd = "0.18"
 open = "5"
 
 [build-dependencies]
