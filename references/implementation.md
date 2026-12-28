@@ -90,6 +90,13 @@
 - 镜像配好后 `cargo update` / `cargo build` 均可正常联网执行；`cargo update` 会先拉一次索引，约十几秒。
 - 排查手段：直接用 TCP 探活（`Test-NetConnection index.crates.io -Port 443`）比 cargo 的报错更能定位是网络不通还是 cargo 配置问题。
 
+### windows 0.62 → 0.101 / rusqlite 0.40 → 0.44 升级适配
+
+- `BSTR` 不再实现 `Display`：`GetLanguageProfileDescription` 的返回值改用 `String::try_from(&bstr)` 转换（UTF-16 可能非法，故为 TryFrom）。
+- `window.hwnd()` 返回的是 tauri 依赖的旧版 windows crate 的 `HWND`，与本项目直接依赖的新版 `HWND` 是不同类型；两者同为 `*mut c_void` 的透明包装，取裸指针重新构造（`HWND(hwnd.0)`）即可。
+- rusqlite 的破坏性变更集中在 VTab API，本项目未使用，无需改动。
+- 升级后须跑一次 `cargo test --release panic_is_catchable`，确认 release 下 `catch_unwind` 兜底仍有效。
+
 ## M3 · 前端
 
 - 三步向导用组件内 `step` 状态驱动，不用路由，与原版 `NavigationView` + 页面切换的行为对齐。
@@ -103,6 +110,7 @@
 - 商店包身份沿用原 WinUI 3 版本的 `BlazeSnow.WOWS-IME`，商店列表得以延续；打包脚本与清单模板参照 `MessagesEncrypter` 的成熟方案移植。
 - 商店图标资源直接复用原 WinUI 3 项目的 `Assets`（含 `scale` / `targetsize` / `altform-unplated` 全部变体），并补齐清单按裸文件名引用所需的副本。
 - `make-msix.ps1` 默认从 `package.json` 取版本号并补足四段式；`makeappx bundle` 必须显式传 `/bv`，否则 bundle 版本会取打包时刻的 UTC 时间，与包内版本不一致。
+- `make-msix.ps1` 开头固定 `[Console]::OutputEncoding` 为 UTF-8：否则中文机器控制台代码页为 GBK，PowerShell 5.1 与 pwsh 7 都会把 `cargo metadata` 的中文 description 解码成乱码，`ConvertFrom-Json` 报错（本机实测 `pnpm msix` 走 PS 5.1 必现）。x64 打包与 bundle 版本已在本地用 Windows SDK 实测通过；本机未装 ARM64 C++ 交叉编译工具链（`Hostx64/arm64/cl.exe`），arm64 依赖 CI 构建。
 - GitHub Actions 在推送 `v*` tag 时构建 x64 + arm64 并发布 `.msixbundle`。
 
 ## 图标资源
@@ -128,7 +136,6 @@ pnpm icons     # = icons:store + tauri icon assets/icon-square.png
 
 ## 待办
 
-- msixbundle 实际打包未实测：本机未安装 Windows SDK（缺 `makeappx` / `makepri`）。
 - 旧 WinUI 3 版本真实数据的迁移实测。
 
 ## 脚本编码约定

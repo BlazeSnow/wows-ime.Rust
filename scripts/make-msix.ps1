@@ -22,6 +22,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# cargo 输出 UTF-8，而 PowerShell 按 [Console]::OutputEncoding（中文机器默认 GBK）解码原生命令 stdout，
+# 会把 Cargo.toml 的中文 description 解码成含引号/控制符的乱码，导致 cargo metadata 的 ConvertFrom-Json 失败。
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $MsixDir  = Join-Path $RepoRoot "msix"
 $OutDir   = Join-Path $MsixDir "out"
