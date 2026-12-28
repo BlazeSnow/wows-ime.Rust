@@ -104,15 +104,17 @@ impl WowsApp {
                         .flex()
                         .justify_end()
                         .gap_2()
-                        .child(
+                        .child(with_debug_tag(
+                            "cancel-write-btn".to_string(),
                             Button::new("cancel-write")
                                 .outline()
                                 .label(cancel_text.clone())
                                 .on_click(|_, window, cx| {
                                     window.close_dialog(cx);
                                 }),
-                        )
-                        .child(
+                        ))
+                        .child(with_debug_tag(
+                            "confirm-write-btn".to_string(),
                             Button::new("confirm-write")
                                 .primary()
                                 .label(ok_text.clone())
@@ -122,7 +124,7 @@ impl WowsApp {
                                         this.confirm_write(window, cx);
                                     });
                                 }),
-                        ),
+                        )),
                 )
         });
     }
@@ -167,7 +169,8 @@ impl WowsApp {
         bar = bar.child(div().flex_1().h(px(1.)).bg(cx.theme().border));
 
         if self.step > 1 {
-            bar = bar.child(
+            bar = bar.child(with_debug_tag(
+                "step-previous-btn".to_string(),
                 Button::new("step-previous")
                     .outline()
                     .label(i18n::t("Step/Previous"))
@@ -178,27 +181,29 @@ impl WowsApp {
                         }
                         let _ = window;
                     })),
-            );
+            ));
         }
 
         if self.step < TOTAL_STEPS {
-            bar.child(
+            bar.child(with_debug_tag(
+                "step-next-btn".to_string(),
                 Button::new("step-next")
                     .primary()
                     .label(i18n::t("Step/Next"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.go_next(window, cx);
                     })),
-            )
+            ))
         } else {
-            bar.child(
+            bar.child(with_debug_tag(
+                "write-config-btn".to_string(),
                 Button::new("write-config")
                     .primary()
                     .label(i18n::t("WriteConfigButton.Content"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.prepare_write(window, cx);
                     })),
-            )
+            ))
         }
     }
 
@@ -227,7 +232,12 @@ impl WowsApp {
             .cloned()
             .collect();
 
-        let mut table = div().flex().flex_col().border_1().border_color(border_color).rounded_lg();
+        let mut table = div()
+            .flex()
+            .flex_col()
+            .border_1()
+            .border_color(border_color)
+            .rounded_lg();
         table = table.child(
             div()
                 .flex()
@@ -241,7 +251,11 @@ impl WowsApp {
                 .text_xs()
                 .child(div().w(px(48.)).child(""))
                 .child(div().flex_1().child(i18n::t("ImeTableHeaderName.Text")))
-                .child(div().w(px(128.)).child(i18n::t("ImeTableHeaderCategory.Text"))),
+                .child(
+                    div()
+                        .w(px(128.))
+                        .child(i18n::t("ImeTableHeaderCategory.Text")),
+                ),
         );
         for (index, item) in selected.iter().enumerate() {
             table = table.child(
@@ -252,8 +266,18 @@ impl WowsApp {
                     .py_2()
                     .border_b_1()
                     .border_color(border_color)
-                    .child(div().w(px(48.)).text_color(muted_fg).child((index + 1).to_string()))
-                    .child(div().flex_1().font_weight(FontWeight::MEDIUM).child(item.display_name.clone()))
+                    .child(
+                        div()
+                            .w(px(48.))
+                            .text_color(muted_fg)
+                            .child((index + 1).to_string()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(item.display_name.clone()),
+                    )
                     .child(div().w(px(128.)).child(Self::category_label(item.category))),
             );
         }
@@ -262,14 +286,22 @@ impl WowsApp {
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().font_weight(FontWeight::MEDIUM).child(i18n::t("GameRootLabel.Text")))
+            .child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(i18n::t("GameRootLabel.Text")),
+            )
             .child(
                 div()
                     .text_color(muted_fg)
                     .child(self.selected_game_path.clone()),
             )
             .child(div().h(px(1.)).bg(border_color))
-            .child(div().font_weight(FontWeight::MEDIUM).child(i18n::t("ConfirmImeSectionHeader.Text")))
+            .child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(i18n::t("ConfirmImeSectionHeader.Text")),
+            )
             .child(table);
 
         Self::card(i18n::t("WriteConfigCardHeader.Text"), None, None, body, cx)

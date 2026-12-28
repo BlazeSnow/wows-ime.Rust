@@ -30,15 +30,17 @@ impl WowsApp {
                         .flex()
                         .justify_end()
                         .gap_2()
-                        .child(
+                        .child(with_debug_tag(
+                            "cancel-delete-path-btn".to_string(),
                             Button::new("cancel-delete-path")
                                 .outline()
                                 .label(cancel_text.clone())
                                 .on_click(|_, window, cx| {
                                     window.close_dialog(cx);
                                 }),
-                        )
-                        .child(
+                        ))
+                        .child(with_debug_tag(
+                            "confirm-delete-path-btn".to_string(),
                             Button::new("confirm-delete-path")
                                 .danger()
                                 .label(ok_text.clone())
@@ -48,7 +50,7 @@ impl WowsApp {
                                     });
                                     window.close_dialog(cx);
                                 }),
-                        ),
+                        )),
                 )
         });
     }
@@ -85,7 +87,10 @@ impl WowsApp {
                         .flex_col()
                         .gap_3()
                         .child(div().text_sm().child(name_label.clone()))
-                        .child(Input::new(&input))
+                        .child(with_debug_tag(
+                            "add-ime-input".to_string(),
+                            Input::new(&input),
+                        ))
                         .child(div().text_sm().child(category_label_text.clone()))
                         .child(Select::new(&select).w_full()),
                 )
@@ -94,15 +99,17 @@ impl WowsApp {
                         .flex()
                         .justify_end()
                         .gap_2()
-                        .child(
+                        .child(with_debug_tag(
+                            "cancel-add-ime-btn".to_string(),
                             Button::new("cancel-add-ime")
                                 .outline()
                                 .label(cancel_text.clone())
                                 .on_click(|_, window, cx| {
                                     window.close_dialog(cx);
                                 }),
-                        )
-                        .child(
+                        ))
+                        .child(with_debug_tag(
+                            "confirm-add-ime-btn".to_string(),
                             Button::new("confirm-add-ime")
                                 .primary()
                                 .label(ok_text.clone())
@@ -118,7 +125,7 @@ impl WowsApp {
                                     });
                                     window.close_dialog(cx);
                                 }),
-                        ),
+                        )),
                 )
         });
     }
@@ -131,8 +138,10 @@ impl WowsApp {
     ) {
         let weak = cx.entity().downgrade();
         let title = i18n::t("Dialog/DeleteCustomIme/Title");
-        let content =
-            i18n::t_args("Dialog/DeleteCustomIme/Content", &[item.display_name.clone()]);
+        let content = i18n::t_args(
+            "Dialog/DeleteCustomIme/Content",
+            &[item.display_name.clone()],
+        );
         let cancel_text = i18n::t("Dialog/Common/Cancel");
         let ok_text = i18n::t("Dialog/DeleteCustomIme/PrimaryButton");
         let name = item.display_name.clone();
@@ -148,15 +157,17 @@ impl WowsApp {
                         .flex()
                         .justify_end()
                         .gap_2()
-                        .child(
+                        .child(with_debug_tag(
+                            "cancel-delete-ime-btn".to_string(),
                             Button::new("cancel-delete-ime")
                                 .outline()
                                 .label(cancel_text.clone())
                                 .on_click(|_, window, cx| {
                                     window.close_dialog(cx);
                                 }),
-                        )
-                        .child(
+                        ))
+                        .child(with_debug_tag(
+                            "confirm-delete-ime-btn".to_string(),
                             Button::new("confirm-delete-ime")
                                 .danger()
                                 .label(ok_text.clone())
@@ -166,7 +177,7 @@ impl WowsApp {
                                     });
                                     window.close_dialog(cx);
                                 }),
-                        ),
+                        )),
                 )
         });
     }

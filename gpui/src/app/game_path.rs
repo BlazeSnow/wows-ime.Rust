@@ -46,7 +46,12 @@ impl WowsApp {
         }
     }
 
-    pub(super) fn select_game_path(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_game_path(
+        &mut self,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.selected_game_path != path {
             self.selected_game_path = path.to_string();
             self.persist_selected_game_path(path, window, cx);
@@ -110,12 +115,20 @@ impl WowsApp {
                 window,
                 cx,
                 ToastLevel::Error,
-                i18n::t_args("Status/OpenDirectoryFailed", &[self.selected_game_path.clone()]),
+                i18n::t_args(
+                    "Status/OpenDirectoryFailed",
+                    &[self.selected_game_path.clone()],
+                ),
             );
         }
     }
 
-    pub(super) fn confirm_delete_game_path(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_delete_game_path(
+        &mut self,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let was_selected = self.selected_game_path == path;
         self.game_paths.retain(|option| option.path != path);
         self.persist_custom_game_paths(window, cx);
@@ -153,7 +166,9 @@ impl WowsApp {
             // 只让外层 Stateful 行承担 hover / cursor / 点击，内部文本不放 id 避免嵌套交互目标抢 hover；
             // Radio 单独包一层拦截冒泡，防止点圆圈与整行点击叠加。
             let radio_cell = div()
-                .id(ElementId::Name(format!("game-path-radio-wrap-{index}").into()))
+                .id(ElementId::Name(
+                    format!("game-path-radio-wrap-{index}").into(),
+                ))
                 .flex_shrink_0()
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(
@@ -188,6 +203,7 @@ impl WowsApp {
 
             let mut row = div()
                 .id(ElementId::Name(format!("game-path-row-{index}").into()))
+                .debug_selector(move || format!("game-path-row-{index}"))
                 .flex()
                 .items_center()
                 .gap_3()
@@ -206,7 +222,8 @@ impl WowsApp {
 
             if option.is_custom {
                 let option_to_delete = option.clone();
-                row = row.child(
+                row = row.child(with_debug_tag(
+                    format!("delete-path-btn-{index}"),
                     Button::new(ElementId::Name(format!("delete-path-{index}").into()))
                         .ghost()
                         .xsmall()
@@ -214,7 +231,7 @@ impl WowsApp {
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.request_delete_game_path(option_to_delete.clone(), window, cx);
                         })),
-                );
+                ));
             }
             list = list.child(row);
         }
@@ -222,7 +239,8 @@ impl WowsApp {
         let buttons = div()
             .flex()
             .gap_2()
-            .child(
+            .child(with_debug_tag(
+                "add-custom-path-btn".to_string(),
                 Button::new("add-custom-path")
                     .outline()
                     .icon(gpui_kit::assets::IconName::Plus)
@@ -230,8 +248,9 @@ impl WowsApp {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.add_custom_game_path(window, cx);
                     })),
-            )
-            .child(
+            ))
+            .child(with_debug_tag(
+                "open-game-folder-btn".to_string(),
                 Button::new("open-game-folder")
                     .outline()
                     .disabled(self.selected_game_path.is_empty())
@@ -240,7 +259,7 @@ impl WowsApp {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_game_folder(window, cx);
                     })),
-            );
+            ));
 
         Self::card(
             i18n::t("GameRootLabel.Text"),

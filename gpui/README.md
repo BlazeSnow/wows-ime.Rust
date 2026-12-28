@@ -26,8 +26,8 @@ $env:Path = "$vsDir\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;$env:
 
 ```powershell
 cargo run --release        # 编译并启动（首次编译 gpui 约需几分钟）
-cargo test                 # 76 个测试：后端业务、本地化、写入校验，以及 2 个 GPUI 无头 UI 测试（驱动 WowsApp 三步向导/弹窗/多语言并验证写盘）
-cargo test --release panic_is_catchable   # 验证 release 下 catch_unwind 兜底仍有效
+cargo test                 # 81 个测试：后端业务、本地化键集/占位符一致性、写入校验、持久化往返，以及 5 个 GPUI 无头 UI 测试（含 simulate_click / simulate_input 真实鼠标键盘事件驱动向导、整行勾选、弹窗输入确认/取消与覆盖写入）
+cargo test --release       # release 下同样 81 项（其中 3 个依赖 debug_bounds 的点击测试因 release 不记录边界而自动 ignore）
 ```
 
 测试小提示：在使用 `#[gpui::test]` 的模块里不要 `use super::*` / `use gpui_kit::*`——它们会把宏名 `test` 带进作用域，让宏内部生成的裸 `#[test]` 解析成宏自身造成无限自递归（本仓库已在 `app.rs` 测试模块里避坑并注释说明）。

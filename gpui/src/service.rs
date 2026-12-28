@@ -103,7 +103,6 @@ pub fn write_config_files(
     Ok(targets.len())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,7 +110,8 @@ mod tests {
     use std::fs;
 
     fn temp_root(tag: &str) -> PathBuf {
-        let temp = std::env::temp_dir().join(format!("wows-ime-gpui-svc-{tag}-{}", std::process::id()));
+        let temp =
+            std::env::temp_dir().join(format!("wows-ime-gpui-svc-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&temp);
         fs::create_dir_all(&temp).unwrap();
         temp
@@ -136,7 +136,8 @@ mod tests {
     fn write_rejects_missing_numeric_version_dir() {
         let root = temp_root("noversion");
         fs::create_dir_all(root.join("bin").join("patch")).unwrap();
-        let err = write_config_files(root.to_str().unwrap(), &[definition("微软拼音")]).unwrap_err();
+        let err =
+            write_config_files(root.to_str().unwrap(), &[definition("微软拼音")]).unwrap_err();
         assert_eq!(err.code, "ErrorBinVersionDirectoryNotFound");
         let _ = fs::remove_dir_all(&root);
     }
@@ -147,7 +148,8 @@ mod tests {
         fs::create_dir_all(root.join("bin").join("12345")).unwrap();
         fs::create_dir_all(root.join("bin").join("987654")).unwrap();
 
-        let count = write_config_files(root.to_str().unwrap(), &[definition("搜狗 & 拼音")]).unwrap();
+        let count =
+            write_config_files(root.to_str().unwrap(), &[definition("搜狗 & 拼音")]).unwrap();
         assert_eq!(count, 2);
         for version in ["12345", "987654"] {
             let bytes = fs::read(

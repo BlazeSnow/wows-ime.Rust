@@ -78,7 +78,11 @@ fn lookup_raw(key: &str) -> Option<&'static str> {
     tables
         .get(current)
         .and_then(|t| lookup(t, key))
-        .or_else(|| tables.get(language::CHINESE_SIMPLIFIED).and_then(|t| lookup(t, key)))
+        .or_else(|| {
+            tables
+                .get(language::CHINESE_SIMPLIFIED)
+                .and_then(|t| lookup(t, key))
+        })
 }
 
 fn substitute(template: &str, args: &[String]) -> String {
@@ -119,8 +123,8 @@ pub fn format_warning(code: &str, args: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::TEST_LANG_LOCK as LANG_LOCK;
+    use super::*;
 
     #[test]
     fn three_locales_load_and_have_all_96_keys() {
@@ -133,7 +137,10 @@ mod tests {
     #[test]
     fn placeholder_substitution_handles_multiple_args() {
         assert_eq!(
-            substitute("确定要删除“{0}”吗？\n{1}", &["路径A".into(), "C:\\A".into()]),
+            substitute(
+                "确定要删除“{0}”吗？\n{1}",
+                &["路径A".into(), "C:\\A".into()]
+            ),
             "确定要删除“路径A”吗？\nC:\\A"
         );
     }
@@ -159,5 +166,55 @@ mod tests {
             format_warning("Tsf/GetLanguageListFailed", &["0x80004005".into()]),
             "GetLanguageList 失败: 0x80004005"
         );
+    }
+}
+
+#[cfg(test)]
+mod completeness_tests {
+    use super::*;
+
+    fn placeholders(text: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut rest = text;
+        while let Some(start) = rest.find('{') {
+            rest = &rest[start..];
+            if let Some(end) = rest.find('}') {
+                let token = &rest[..=end];
+                if token.len() >= 3
+                    && token[1..token.len() - 1]
+                        .chars()
+                        .all(|c| c.is_ascii_digit())
+                {
+                    found.push(token.to_string());
+                }
+                rest = &rest[end + 1..];
+            } else {
+                break;
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn all_languages_share_identical_key_sets_and_placeholders() {
+        let tables = tables();
+        let base = &tables[language::CHINESE_SIMPLIFIED];
+        assert_eq!(base.len(), 96);
+        for code in [language::CHINESE_TRADITIONAL, language::JAPANESE] {
+            let other = &tables[code];
+            assert_eq!(other.len(), base.len(), "{code} 键数量不一致");
+            for (key, text) in base {
+                let translated = other
+                    .get(key)
+                    .unwrap_or_else(|| panic!("{code} 缺少键 {key}"));
+                assert!(!translated.trim().is_empty(), "{code} 键 {key} 为空串");
+                assert_eq!(
+                    placeholders(text),
+                    placeholders(translated),
+                    "{code} 键 {key} 占位符集合与简中不一致"
+                );
+            }
+        }
     }
 }

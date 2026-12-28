@@ -87,11 +87,9 @@ impl WowsApp {
             if item.display_name.trim().is_empty() {
                 continue;
             }
-            if self
-                .input_methods
-                .iter()
-                .any(|existing| existing.display_name.to_lowercase() == item.display_name.to_lowercase())
-            {
+            if self.input_methods.iter().any(|existing| {
+                existing.display_name.to_lowercase() == item.display_name.to_lowercase()
+            }) {
                 continue;
             }
             self.input_methods.push(ImeItem {
@@ -118,9 +116,8 @@ impl WowsApp {
             }
             let items = Self::category_items();
             let selected = Self::category_index(item.category);
-            let select = cx.new(|cx| {
-                SelectState::new(items, Some(IndexPath::new(selected)), window, cx)
-            });
+            let select =
+                cx.new(|cx| SelectState::new(items, Some(IndexPath::new(selected)), window, cx));
             let name = item.display_name.clone();
             let sub = cx.subscribe_in(
                 &select,
@@ -134,7 +131,8 @@ impl WowsApp {
                 },
             );
             self._subscriptions.push(sub);
-            self.category_selects.insert(item.display_name.clone(), select);
+            self.category_selects
+                .insert(item.display_name.clone(), select);
         }
     }
 
@@ -231,7 +229,12 @@ impl WowsApp {
         cx.notify();
     }
 
-    pub(super) fn confirm_delete_ime(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_delete_ime(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.input_methods.retain(|item| item.display_name != name);
         self.category_selects.remove(name);
         self.persist_custom_input_methods(window, cx);
@@ -277,7 +280,10 @@ impl WowsApp {
     }
 
     pub(super) fn selected_ime_count(&self) -> usize {
-        self.input_methods.iter().filter(|item| item.is_selected).count()
+        self.input_methods
+            .iter()
+            .filter(|item| item.is_selected)
+            .count()
     }
 
     pub(super) fn selected_ime_definitions(&self) -> Vec<InputMethodDefinition> {
@@ -328,7 +334,11 @@ impl WowsApp {
                     )
                     .child(i18n::t("ImeTableHeaderName.Text")),
             )
-            .child(div().w(px(180.)).child(i18n::t("ImeTableHeaderCategory.Text")))
+            .child(
+                div()
+                    .w(px(180.))
+                    .child(i18n::t("ImeTableHeaderCategory.Text")),
+            )
             .child(div().w(px(96.)).child(i18n::t("ImeTableHeaderAction.Text")));
 
         let mut rows = div()
@@ -345,6 +355,7 @@ impl WowsApp {
             // Checkbox 不阻止点击冒泡：单独包一层拦截，避免与整行点击叠加造成切换两次
             let checkbox_cell = div()
                 .id(ElementId::Name(format!("ime-check-wrap-{index}").into()))
+                .debug_selector(move || format!("ime-check-wrap-{index}"))
                 .flex_shrink_0()
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(
@@ -367,10 +378,16 @@ impl WowsApp {
                 .items_center()
                 .gap_2()
                 .child(checkbox_cell)
-                .child(div().overflow_hidden().text_ellipsis().child(item.display_name.clone()));
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(item.display_name.clone()),
+                );
 
             if !item.is_custom {
-                name_area = name_area.child(Tag::secondary().xsmall().child(i18n::t("Ime/SystemSource")));
+                name_area =
+                    name_area.child(Tag::secondary().xsmall().child(i18n::t("Ime/SystemSource")));
             }
 
             let select_element: AnyElement = self
@@ -382,7 +399,8 @@ impl WowsApp {
             let mut action_cell = div().w(px(96.)).flex().justify_end();
             if item.is_custom {
                 let option_for_dialog = item.clone();
-                action_cell = action_cell.child(
+                action_cell = action_cell.child(with_debug_tag(
+                    format!("delete-ime-btn-{index}"),
                     Button::new(ElementId::Name(format!("delete-ime-{index}").into()))
                         .ghost()
                         .small()
@@ -390,12 +408,13 @@ impl WowsApp {
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.request_delete_ime(option_for_dialog.clone(), window, cx);
                         })),
-                );
+                ));
             }
 
             rows = rows.child(
                 div()
                     .id(ElementId::Name(format!("ime-row-{index}").into()))
+                    .debug_selector(move || format!("ime-row-{index}"))
                     .flex()
                     .items_center()
                     .gap_3()
@@ -418,6 +437,7 @@ impl WowsApp {
                     .child(
                         div()
                             .id(ElementId::Name(format!("ime-select-cell-{index}").into()))
+                            .debug_selector(move || format!("ime-select-cell-{index}"))
                             .w(px(180.))
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .child(select_element),
@@ -434,7 +454,8 @@ impl WowsApp {
         let buttons = div()
             .flex()
             .gap_2()
-            .child(
+            .child(with_debug_tag(
+                "add-custom-ime-btn".to_string(),
                 Button::new("add-custom-ime")
                     .outline()
                     .icon(gpui_kit::assets::IconName::Plus)
@@ -442,8 +463,9 @@ impl WowsApp {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_add_ime_dialog(window, cx);
                     })),
-            )
-            .child(
+            ))
+            .child(with_debug_tag(
+                "rescan-ime-btn".to_string(),
                 Button::new("rescan-ime")
                     .outline()
                     .disabled(self.scan_in_flight)
@@ -453,13 +475,19 @@ impl WowsApp {
                         this.scan_notified = true;
                         this.start_scan(false, window, cx);
                     })),
-            );
+            ));
 
         Self::card(
             i18n::t("ImeSectionTitle.Text"),
             None,
             None,
-            div().flex().flex_col().gap_3().child(header).child(rows).child(buttons),
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(header)
+                .child(rows)
+                .child(buttons),
             cx,
         )
     }

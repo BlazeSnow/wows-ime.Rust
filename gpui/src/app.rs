@@ -18,7 +18,6 @@ use std::cell::Cell;
 use std::collections::HashMap;
 
 use gpui_kit::component::{
-    ActiveTheme, Disableable, Icon, IndexPath, Sizable, Theme, TitleBar, WindowExt,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     input::{Input, InputState},
@@ -26,12 +25,15 @@ use gpui_kit::component::{
     radio::Radio,
     select::{Select, SelectEvent, SelectState},
     tag::Tag,
+    ActiveTheme, Disableable, Icon, IndexPath, Sizable, Theme, TitleBar, WindowExt,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::{
-    error::AppError, gameconfig, i18n, language, models::{
+    error::AppError,
+    gameconfig, i18n, language,
+    models::{
         ImeCategory, InputMethodDefinition, InputMethodScanResult, PersistedGamePath,
         PersistedInputMethod,
     },
@@ -44,14 +46,13 @@ pub(super) const TOTAL_STEPS: usize = 3;
 const PROJECT_WEBSITE: &str = "https://wows.blazesnow.com/";
 const PROJECT_REPOSITORY: &str = "https://github.com/BlazeSnow/wows-ime.Rust";
 
-const STEAM_DEFAULT_PATH: &str =
-    r"C:\Program Files (x86)\Steam\steamapps\common\World of Warships";
+const STEAM_DEFAULT_PATH: &str = r"C:\Program Files (x86)\Steam\steamapps\common\World of Warships";
 const WGC_DEFAULT_PATH: &str = r"C:\Games\World_of_Warships";
 const EPIC_DEFAULT_PATH: &str = r"C:\Program Files\Epic Games\WorldofWarships";
 const LESTA_DEFAULT_PATH: &str = r"C:\Games\Korabli";
 const CN360_DEFAULT_PATH: &str = r"C:\Games\World_of_Warships_CN360";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Home,
     Settings,
@@ -94,10 +95,13 @@ fn push_toast(window: &mut Window, cx: &mut App, level: ToastLevel, message: Str
 }
 
 fn describe_app_error(error: &AppError) -> String {
-    error
-        .detail
-        .clone()
-        .unwrap_or_else(|| error.code.clone())
+    error.detail.clone().unwrap_or_else(|| error.code.clone())
+}
+
+/// 给按钮包一层带 `debug_selector` 的容器：非测试构建下是空操作，测试里可通过
+/// `VisualTestContext::debug_bounds` 拿到屏幕坐标做真实鼠标点击模拟。
+fn with_debug_tag(selector: String, element: impl IntoElement) -> Div {
+    div().debug_selector(move || selector).child(element)
 }
 
 pub struct WowsApp {
@@ -301,7 +305,13 @@ impl WowsApp {
         }
     }
 
-    pub(crate) fn card(title: String, hint: Option<String>, icon: Option<gpui_kit::assets::IconName>, content: Div, cx: &App) -> Div {
+    pub(crate) fn card(
+        title: String,
+        hint: Option<String>,
+        icon: Option<gpui_kit::assets::IconName>,
+        content: Div,
+        cx: &App,
+    ) -> Div {
         let theme = cx.theme();
         let mut card = div()
             .flex()
@@ -329,7 +339,12 @@ impl WowsApp {
                 row.child(title)
             });
         if let Some(hint) = hint {
-            card = card.child(div().text_sm().text_color(theme.muted_foreground).child(hint));
+            card = card.child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(hint),
+            );
         }
         card.child(content)
     }
@@ -361,18 +376,16 @@ impl Render for WowsApp {
             .text_sm()
             .child(
                 // 唯一标题栏：左侧展示功能描述标题，右侧由 TitleBar 绘制系统风格的最小化/最大化/关闭按钮
-                TitleBar::new()
-                    .h(px(40.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(img(crate::APP_ICON_ASSET).w(px(20.)).h(px(20.)))
-                            .child(i18n::t("App/Title")),
-                    ),
+                TitleBar::new().h(px(40.)).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(img(crate::APP_ICON_ASSET).w(px(20.)).h(px(20.)))
+                        .child(i18n::t("App/Title")),
+                ),
             )
             .child(
                 div()
@@ -390,8 +403,28 @@ impl Render for WowsApp {
                             .border_color(border)
                             .bg(sidebar_bg)
                             .p_3()
-                            .child(self.nav_item("nav-home", gpui_kit::assets::IconName::House, i18n::t("Nav/Home"), self.page == Page::Home, accent_bg, secondary_fg, hover_bg, muted_foreground, cx))
-                            .child(self.nav_item("nav-settings", gpui_kit::assets::IconName::Settings, i18n::t("Nav/Settings"), self.page == Page::Settings, accent_bg, secondary_fg, hover_bg, muted_foreground, cx)),
+                            .child(self.nav_item(
+                                "nav-home",
+                                gpui_kit::assets::IconName::House,
+                                i18n::t("Nav/Home"),
+                                self.page == Page::Home,
+                                accent_bg,
+                                secondary_fg,
+                                hover_bg,
+                                muted_foreground,
+                                cx,
+                            ))
+                            .child(self.nav_item(
+                                "nav-settings",
+                                gpui_kit::assets::IconName::Settings,
+                                i18n::t("Nav/Settings"),
+                                self.page == Page::Settings,
+                                accent_bg,
+                                secondary_fg,
+                                hover_bg,
+                                muted_foreground,
+                                cx,
+                            )),
                     )
                     .child(
                         div()
@@ -406,7 +439,6 @@ impl Render for WowsApp {
     }
 }
 
-
 impl WowsApp {
     pub(super) fn nav_item(
         &self,
@@ -420,9 +452,14 @@ impl WowsApp {
         text_fg: Hsla,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let target_page = if id == "nav-home" { Page::Home } else { Page::Settings };
+        let target_page = if id == "nav-home" {
+            Page::Home
+        } else {
+            Page::Settings
+        };
         div()
             .id(id)
+            .debug_selector(move || id.to_string())
             .flex()
             .items_center()
             .rounded_lg()
@@ -431,11 +468,11 @@ impl WowsApp {
             .py_2()
             .cursor_pointer()
             .when(active, |d| {
-                d.bg(active_bg).text_color(active_fg).font_weight(FontWeight::MEDIUM)
+                d.bg(active_bg)
+                    .text_color(active_fg)
+                    .font_weight(FontWeight::MEDIUM)
             })
-            .when(!active, |d| {
-                d.text_color(text_fg).hover(|s| s.bg(hover_bg))
-            })
+            .when(!active, |d| d.text_color(text_fg).hover(|s| s.bg(hover_bg)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.page = target_page;
                 cx.notify();
