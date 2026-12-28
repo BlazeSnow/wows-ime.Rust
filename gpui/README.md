@@ -22,7 +22,25 @@ $vsDir = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.e
 $env:Path = "$vsDir\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;$env:Path"
 ```
 
-在本目录执行：
+## 打包 MSIX bundle
+
+GPUI Kit 只产出原生 exe，MSIX 打包由本目录的 `make-msix.ps1` 完成：自动调用 cargo 编译、定位 Windows SDK 的 `makepri` / `makeappx`（扫描所有盘符，不假定盘符），复用根目录 `msix/AppxManifest.template.xml` 与 `msix/assets/` 图标生成 `resources.pri`，最后逐架构 `pack` 并 `bundle`（显式 `/bv` 保证 bundle 版本与包内一致）。
+
+在 `gpui/` 目录（或在根目录用 `powershell -ExecutionPolicy Bypass -File gpui/make-msix.ps1`）执行：
+
+```powershell
+.\make-msix.ps1                                  # 编译并打包 x64 → msix/out/wows-ime-gpui_<version>_x64.msixbundle
+.\make-msix.ps1 -TargetArch x64,arm64 -RustTarget x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+.\make-msix.ps1 -Version 2026.12.22.0 -SkipBuild # 用已有编译产物直接打包
+```
+
+- 版本默认取 `gpui/Cargo.toml` 的 `version` 并补足四段式（如 `2026.12.22` → `2026.12.22.0`）。
+- 脚本在 `cmake` 不在 `PATH` 时会通过 `vswhere` 自动加入 Visual Studio 自带 CMake 目录（编译 bundled SQLite 需要）。
+- arm64 编译本机需要已安装 ARM64 C++ 交叉工具链与 `aarch64-pc-windows-msvc` Rust target。
+- 打包后文件在 `gpui/msix/out/`，不会触碰 Tauri 版的 `msix/out/`。
+- 注意包身份与商店版一致（`BlazeSnow.WOWS-IME`）。MSIX 安装包内 Windows 会把 `%APPDATA%` 重定向到包私有 `LocalCache` 目录，因此 **MSIX 包之间共享数据库**（与商店版共享），而直接运行的未打包 exe 写真实 `%APPDATA%\com.blazesnow.wowsime`。未签名包本地直接双击安装会被系统拒绝，本地体验用 `cargo build --release` 的原生 exe，商店发布走签名流程。
+
+## 编译运行（原生 exe）
 
 ```powershell
 cargo run --release        # 编译并启动（首次编译 gpui 约需几分钟）
