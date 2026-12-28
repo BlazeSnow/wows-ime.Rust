@@ -11,7 +11,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     input::{Input, InputState},
-    notification::Notification,
+    notification::{Notification, NotificationDelivery},
     radio::Radio,
     select::{Select, SelectEvent, SelectState},
     tag::Tag,
@@ -70,12 +70,15 @@ enum ToastLevel {
 }
 
 fn push_toast(window: &mut Window, cx: &mut App, level: ToastLevel, message: String) {
+    // 固定右下角弹出（默认在上方会挡住步骤条按钮，影响操作）
     let note = match level {
         ToastLevel::Info => Notification::info(message),
         ToastLevel::Success => Notification::success(message),
         ToastLevel::Warning => Notification::warning(message),
         ToastLevel::Error => Notification::error(message),
-    };
+    }
+    .placement(Anchor::BottomRight)
+    .delivery(NotificationDelivery::InApp);
     window.push_notification(note, cx);
 }
 
@@ -468,6 +471,10 @@ impl WowsApp {
             return;
         }
         self.scan_in_flight = true;
+        // 不能拿 window.window_handle() 对根视图 downcast：open_window 会把视图包在 Root 里，
+        // 根视图实体类型是 Root 而不是 WowsApp，downcast 永远失败导致扫描结果静默丢失。
+        // 直接用本实体的 WeakEntity 更新自身；需要 &mut Window 时借外层窗口句柄回调里的 window。
+        let weak_this = cx.weak_entity();
         let handle = window.window_handle();
 
         cx.spawn(async move |_this, cx| {
@@ -478,13 +485,11 @@ impl WowsApp {
                         .unwrap_or_else(|_| scanner::generic_failure())
                 })
                 .await;
-            let _ = handle.update(cx, move |view, window, cx| {
-                if let Ok(entity) = view.downcast::<WowsApp>() {
-                    entity.update(cx, |this, cx| {
-                        this.apply_scan_result(result, silent, window, cx);
-                        cx.notify();
-                    });
-                }
+            let _ = handle.update(cx, move |_, window, app_cx| {
+                let _ = weak_this.update(app_cx, |this, view_cx| {
+                    this.apply_scan_result(result, silent, window, view_cx);
+                    view_cx.notify();
+                });
             });
         })
         .detach();
@@ -1597,7 +1602,8 @@ mod tests {
     // 不用 `use super::*`：避免把根模块里 `gpui_kit::*` 导入的宏 `test` 带进作用域，
     // 否则 `#[gpui::test]` 生成的裸 `#[test]` 会解析成宏自身导致无限自递归。
     use super::{
-        AppState, Entity, ImeCategory, Page, PersistedGamePath, STEAM_DEFAULT_PATH, WowsApp,
+        AppState, Entity, ImeCategory, Page, PersistedGamePath, PersistedInputMethod,
+        STEAM_DEFAULT_PATH, WowsApp,
         i18n, storage,
     };
     use gpui::{TestAppContext, VisualTestContext};
@@ -1620,6 +1626,14 @@ mod tests {
         )
         .unwrap();
         storage::set_setting(&db, storage::SETTING_SELECTED_GAME_PATH, r"D:\CustomWoWS").unwrap();
+        storage::save_custom_input_methods(
+            &db,
+            &[PersistedInputMethod {
+                display_name: "SavedCustomIme".into(),
+                category: "Japanese".into(),
+            }],
+        )
+        .unwrap();
         (
             AppState {
                 data_dir: dir.clone(),
@@ -1648,8 +1662,23 @@ mod tests {
             gpui_kit::base::Root::new(app, window, cx)
         });
         let app = holder.borrow().clone().unwrap();
-        vtest.run_until_parked();
+        for _ in 0..100 {
+            vtest.run_until_parked();
+            if !app.read_with(vtest, |this, _| this.scan_in_flight) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         draw(vtest);
+        // 回归守护：扫描后台任务结果必须通过弱引用正确回到 WowsApp 并合并自定义项
+        app.update(vtest, |this, _| {
+            assert!(!this.scan_in_flight, "扫描完成后 scan_in_flight 必须复位");
+            assert!(this.scan_outcome.is_some(), "扫描回调必须写回 scan_outcome");
+            assert!(this
+                .input_methods
+                .iter()
+                .any(|i| i.display_name == "SavedCustomIme" && i.is_custom));
+        });
         (app, vtest, temp_dir)
     }
 
