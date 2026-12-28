@@ -18,7 +18,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 
 use gpui_kit::component::{
-    ActiveTheme, Disableable, Icon, IndexPath, Sizable, TitleBar, WindowExt,
+    ActiveTheme, Disableable, Icon, IndexPath, Sizable, Theme, TitleBar, WindowExt,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     input::{Input, InputState},
@@ -147,6 +147,12 @@ impl WowsApp {
 
         let (game_paths, selected_game_path) = Self::initial_game_paths(&state);
 
+        // 实时跟随系统深浅色：Windows 下 GPUI 平台层监听系统广播 WM_SETTINGCHANGE
+        //（ImmersiveColorSet）并回调到窗口外观观察者，这里收到通知后同步 Theme。
+        let appearance_sub = window.observe_window_appearance(|window, cx| {
+            Theme::sync_system_appearance(Some(window), cx);
+        });
+
         let mut app = Self {
             state,
             page: Page::Home,
@@ -160,7 +166,7 @@ impl WowsApp {
             scan_in_flight: false,
             scan_outcome: None,
             scan_notified: false,
-            _subscriptions: vec![lang_sub],
+            _subscriptions: vec![lang_sub, appearance_sub],
         };
 
         app.start_scan(true, window, cx);
