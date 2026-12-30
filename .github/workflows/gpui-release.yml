@@ -1,9 +1,11 @@
 name: Release (GPUI)
 
+# 独立监听 GPUI 的 gpui-v* tag，与 Tauri 的 package.json / v* tag 完全分开。
+# 只打包并发布 GitHub prerelease（测试包）；微软商店包 flight 由开发者手动上传。
 on:
   push:
     tags:
-    - "v*"
+    - "gpui-v*"
 
 permissions:
   contents: write
@@ -41,12 +43,12 @@ jobs:
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
-        $version = $env:GITHUB_REF_NAME -replace '^v', ''
+        $version = $env:GITHUB_REF_NAME -replace '^gpui-v', ''
         if ($version -match '^\d+\.\d+\.\d+$') {
           $version = "$version.0"
         }
         if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
-          throw "GPUI 商店包 tag 必须对应数字版本 vX.Y.Z 或 vX.Y.Z.W（MSIX 不支持 beta 后缀）: $env:GITHUB_REF_NAME"
+          throw "GPUI 商店包 tag 必须对应数字版本 gpui-vX.Y.Z 或 gpui-vX.Y.Z.W（MSIX 不支持 beta 后缀）: $env:GITHUB_REF_NAME"
         }
 
         $cargoToml = [System.IO.File]::ReadAllText('gpui/Cargo.toml')
@@ -58,7 +60,7 @@ jobs:
           $expected = $cargoVersion
         }
         if ($version -ne $expected) {
-          throw "tag 版本 $version 与 gpui/Cargo.toml ($cargoVersion) 不一致；请先修改 package.json 并运行 version.ps1 同步"
+          throw "tag 版本 $version 与 gpui/Cargo.toml ($cargoVersion) 不一致；请修改 gpui/Cargo.toml 并用 gpui/tag.ps1 打 tag"
         }
 
         "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBom
@@ -71,5 +73,7 @@ jobs:
     - uses: ncipollo/release-action@v1
       with:
         artifacts: gpui/msix/out/wows-ime-gpui_*.msixbundle
+        name: 'GPUI ${{ steps.version.outputs.version }}'
+        prerelease: true
         generateReleaseNotes: true
         allowUpdates: true

@@ -2,7 +2,7 @@
 
 ## 版本号
 
-只维护在根目录 `package.json`，其余位置由 `version.ps1` 同步：
+Tauri 版版本只维护在根目录 `package.json`，其余位置由 `version.ps1` 同步（根 `package.json`、`version.ps1`、`tag.ps1` 均属于 Tauri 版，GPUI 不使用它们）：
 
 | 位置 | 字段 | 谁改 |
 | --- | --- | --- |
@@ -10,8 +10,6 @@
 | `src-tauri/tauri.conf.json` | `version` | `version.ps1` |
 | `src-tauri/Cargo.toml` | `[package].version` | `version.ps1` |
 | `src-tauri/Cargo.lock` | 根包 `version` | `version.ps1` |
-| `gpui/Cargo.toml` | `[package].version` | `version.ps1` |
-| `gpui/Cargo.lock` | 根包 `wows-ime-gpui` 的 `version` | `version.ps1` |
 
 | 字段 | 格式 | 说明 |
 | --- | --- | --- |
@@ -19,7 +17,7 @@
 
 **本项目只发布到微软商店，不做 MSI 打包**，因此没有 `msiVersion`（MSI 发布序列号），
 也没有 `baseVersion`（版本线基线），`tauri.conf.json` 里也没有 `bundle.windows.wix` 段。
-`version.ps1` 同步上表中除 `package.json` 外的五处 `version`（`gpui/` 两处仅在 `gpui/Cargo.toml` 存在时处理）；`tag.ps1` 校验它们与 `package.json` 全部一致后才允许打 tag。
+`version.ps1` / `tag.ps1` 已按此裁剪：`version.ps1` 同步上表中除 `package.json` 外的三处，`tag.ps1` 校验上表四处 `version` 一致。
 
 商店包的版本另有要求：包版本必须是四段式 `x.y.z.w`。本项目用日期式三段版本
 （如 `2026.10.20`），打包时自动补 `.0` 得到 `2026.10.20.0`；tag 同样按四段式打，
@@ -28,12 +26,23 @@
 ## 发布流程
 
 1. 在 `package.json` 手动修改 `version`。
-2. 运行 `version.ps1` 把版本号同步到其余五处（含 `gpui/Cargo.toml` 与 `gpui/Cargo.lock`）。
+2. 运行 `version.ps1` 把版本号同步到其余三处。
 3. 更新更新日志（`CHANGELOG.md` 已迁至官网 <https://wows.blazesnow.com/CHANGELOG>，本仓库只留跳转说明）。
 4. 提交改动。
-5. 运行 `tag.ps1`：校验各版本文件与 `package.json` 一致（不一致则拒绝），确认后打 tag 并推送，触发 GPUI 发布工作流 `.github/workflows/gpui-release.yml`。
+5. 运行 `tag.ps1`：校验各版本文件与 `package.json` 一致（不一致则拒绝），确认后打 tag 并推送。
 
-tag 格式为 `v` + `version`，三段式自动补 `.0`（如 `v2026.10.20.0`）。GPUI 发布工作流只接受数字四段 MSIX 版本（三段数字 tag 会自动补 `.0`），并校验 tag 版本与 `gpui/Cargo.toml` 一致；`-beta.N` tag 不会产出商店 MSIX（商店包版本必须数字四段）。
+注意：当前 Tauri 发布工作流 `.github/workflows/release.yml` 已暂时禁用 `v*` tag 自动触发，改为仅 `workflow_dispatch` 手动触发（需填四段版本号）。当前测试发布走下面的 GPUI 独立流程。
+
+tag 格式（Tauri 旧规则）为 `v` + `version`，三段式自动补 `.0`（如 `v2026.10.20.0`）。
+
+### GPUI 独立测试发布流程（GitHub prerelease + 手动上传商店 flight）
+
+GPUI 版本独立维护在 `gpui/Cargo.toml`，不使用根 `package.json` / `version.ps1` / `tag.ps1`：
+
+1. 修改 `gpui/Cargo.toml` 的 `version`（数字三段如 `2027.1.1`，或四段；必须高于商店当前已发布版本），运行 `cargo metadata --manifest-path gpui/Cargo.toml --format-version 1 > $null` 同步 `gpui/Cargo.lock` 根包版本并提交干净。
+2. 运行 `gpui/tag.ps1`（在根目录用 `powershell -ExecutionPolicy Bypass -File gpui/tag.ps1`）：校验锁文件版本一致、工作区干净、tag 不重复，创建并推送 `gpui-vX.Y.Z.W` tag（如 `gpui-v2027.1.1.0`）。
+3. `.github/workflows/gpui-release.yml` 监听 `gpui-v*` tag：校验本地化一致性（含 GPUI 副本同步）、跑 `gpui` 的 `cargo test --release`、调用 `gpui/make-msix.ps1` 编译并打包 x64+arm64 bundle（tag 版本须与 `gpui/Cargo.toml` 一致），然后用 `ncipollo/release-action` 创建 **GitHub prerelease** 并上传 `wows-ime-gpui_<版本>.msixbundle`。CI **不持有商店凭据，不直接上传 Partner Center**。
+4. 开发者从 GitHub Release 下载该 `msixbundle`，在 Partner Center 应用的 **包 flight（Package flight）** 中手动上传到测试 flight 提交并送审（不要传到生产提交）。包无需本地代码签名，微软入库时会签名。
 
 ## 分发方式
 
@@ -47,13 +56,12 @@ tag 格式为 `v` + `version`，三段式自动补 `.0`（如 `v2026.10.20.0`）
 | --- | --- |
 | `msix/AppxManifest.template.xml` | 清单模板，`@VERSION@` 与 `@ARCH@` 由脚本替换 |
 | `msix/assets/` | 商店图标资源（含 `scale` / `targetsize` / `altform-unplated` 全部变体与裸文件名副本） |
-| `scripts/make-msix.ps1` | 逐架构 `makeappx pack` → `makeappx bundle` |
-| `.github/workflows/gpui-release.yml` | 当前启用：推送 `v*` tag 时校验文案、跑 GPUI release 测试、构建 x64 + arm64 GPUI bundle 并发布 GitHub Release |
-| `.github/workflows/release.yml` | Tauri 旧发布流：已暂时禁用 `v*` 自动触发，仅保留 `workflow_dispatch` 手动回退（手动跑前注意它仍走 `scripts/make-msix.ps1` 与 `src-tauri`） |
+| `scripts/make-msix.ps1` | Tauri 逐架构 `makeappx pack` → `makeappx bundle`（当前本地 Tauri 备用） |
+| `gpui/make-msix.ps1` / `gpui/tag.ps1` | GPUI 本地打包脚本 / 独立 `gpui-v*` 测试发布 tag 脚本（版本只读 `gpui/Cargo.toml`） |
+| `.github/workflows/gpui-release.yml` | 当前启用的发布流：推送 `gpui-v*` tag 时跑测试、构建 x64+arm64 GPUI bundle 并发布 GitHub prerelease（供手动上传商店 flight） |
+| `.github/workflows/release.yml` | Tauri 旧发布流：已暂时禁用 `v*` 自动触发，仅保留 `workflow_dispatch` 手动回退 |
 
-打包脚本默认从 `package.json` 取版本号并补足四段式（`2026.10.20` → `2026.10.20.0`），也可用 `-Version` 显式指定。
-
-GPUI 原生版的本地打包脚本为 `gpui/make-msix.ps1`：单独运行时默认取 `gpui/Cargo.toml` 的 `version`（支持 `x.y.z` 自动补 `.0` 或 `x.y.z.w` 四段数字），也可用 `-Version` 指定。但正式商店版本发布仍以根 `package.json` + `version.ps1` + `tag.ps1` 为准：当前 `gpui/Cargo.toml` 的 `2027.1.1` 是刻意高于商店版 `2026.12.22` 的接替预备版本，正式发布时在 `package.json` 改为目标版本并运行 `version.ps1` 统一全部位置（再跑 `tag.ps1` 校验），不要把本地 `-Version` 当作正式发版流程。GPUI 的清单 `MinVersion` 会由脚本提至 `10.0.18362.0`（不改根模板），并带架构参数与 PE Machine 校验，细节见 [gpui/README.md](../gpui/README.md)。`makeappx` 与 `makepri` 来自 Windows SDK，脚本会自行扫描所有固定磁盘下的 `Windows Kits\10\bin` 定位，不假设安装盘符。
+打包脚本默认从 `package.json` 取版本号并补足四段式（`2026.10.20` → `2026.10.20.0`），也可用 `-Version` 显式指定。`makeappx` 与 `makepri` 来自 Windows SDK，脚本会自行扫描所有固定磁盘下的 `Windows Kits\10\bin` 定位，不假设安装盘符。
 
 单架构与多架构：
 

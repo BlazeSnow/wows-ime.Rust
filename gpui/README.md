@@ -28,11 +28,27 @@ GPUI Kit 只产出原生 exe，MSIX 打包由本目录的 `make-msix.ps1` 完成
 .\make-msix.ps1 -Version 2026.12.22.0 -SkipBuild # 用已有编译产物直接打包
 ```
 
-- 版本默认取 `gpui/Cargo.toml` 的 `version` 并补足四段式（如 `2027.1.1` → `2027.1.1.0`）。当前 `gpui/Cargo.toml` 的 `2027.1.1` 是刻意高于商店 Tauri 版 `2026.12.22` 的接替预备版本：根目录 `version.ps1` 会把 `package.json` 的版本同步到 `gpui/Cargo.toml` 与 `gpui/Cargo.lock`，`tag.ps1` 也会校验这两处；正式商店发版应先统一根 `package.json` 并跑 `version.ps1`，本地单独打包的 `-Version` 不等于正式发版流程。
+- 版本只取 `gpui/Cargo.toml` 的 `version` 并补足四段式（如 `2027.1.1` → `2027.1.1.0`），与根 `package.json` 解耦（根 `package.json`、根 `version.ps1`/`tag.ps1` 属于 Tauri 版，不要用来发 GPUI）。当前 `2027.1.1` 是刻意高于商店现有版本 `2026.12.22` 的接替预备版本。
 - 脚本不改根模板，只在 stage 副本里把清单 `MinVersion` 从 `10.0.17763.0` 提到 `10.0.18362.0`（Windows 10 1903+，因 GPUI exe 静态导入系统 `icuuc.dll`），并做替换结果断言。
 - arm64 编译本机需要已安装 ARM64 C++ 交叉工具链与 `aarch64-pc-windows-msvc` Rust target。`-TargetArch` 与显式非空 `-RustTarget` 会校验匹配（`x64`↔`x86_64-pc-windows-msvc`、`arm64`↔`aarch64-pc-windows-msvc`），段数超出或 triple 不匹配会立即报错；`arm64` 省略 `-RustTarget` 时自动用 `aarch64-pc-windows-msvc`。打包前还会读取 PE `Machine` 字段核验产物架构（`-SkipBuild` 用错旧 exe 也会拦截）。映射表用 UTF-8 无 BOM 写入，支持中文检出路径打包。
 - 打包后文件在 `gpui/msix/out/`，不会触碰 Tauri 版的 `msix/out/`。
 - 注意包身份与商店版一致（`BlazeSnow.WOWS-IME`）。数据目录固定取进程环境变量 `%APPDATA%\com.blazesnow.wowsime\settings.db`：在本机（Windows 11 fullTrust MSIX）实测包内 `APPDATA` 未重定向，商店 Tauri MSIX、GPUI MSIX 与未打包便携 exe 共用同一个真实 `settings.db`；不同 Windows 版本若对包进程重定向 `APPDATA` 则由系统行为决定。GPUI 与 Tauri 版共用同一个 Windows 命名互斥量 `com.blazesnow.wowsime-sim`，不能同时运行：重复启动 GPUI 会尝试聚焦已有窗口或弹提示后以退出码 0 退出，同机互斥已防止多开互写数据库。未签名包本地直接双击安装会被系统拒绝，本地体验用 `cargo build --release` 的原生 exe，商店发布走签名流程。
+
+## 发布测试包到 GitHub Release 并手动上传商店测试 flight
+
+CI **不直接上传微软商店**，只负责构建双架构 `.msixbundle` 并发布到 **GitHub prerelease**，由开发者下载后手动上传到 Partner Center 的包 flight（Package flight，测试通道）：
+
+1. 修改 `gpui/Cargo.toml` 的 `version`（必须高于商店当前已发布版本，商店不会接受版本号回退或重复）；若版本变化，在 `gpui/` 运行一次 `cargo metadata --format-version 1 > $null` 同步 `Cargo.lock` 根包版本，并把 `Cargo.toml` 与 `Cargo.lock` 提交干净。
+2. 在仓库根目录执行：
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File gpui/tag.ps1
+   # 或确认无交互直接推送：加 -Yes；只打本地 tag 不触发 CI：加 -NoPush
+   ```
+
+   `gpui/tag.ps1` 校验 `Cargo.lock` 版本一致、工作区干净、本地与远程 tag 不重复，然后创建并推送 `gpui-v<四段版本>`（如 `gpui-v2027.1.1.0`）。它与 Tauri 的 `v*` tag 互不干扰。
+3. `.github/workflows/gpui-release.yml` 自动运行文案一致性检查与 `cargo test --release`，用 `gpui/make-msix.ps1` 交叉编译并打包 x64 + arm64 双架构 bundle（`Version` 与 tag 对齐），随后用 `ncipollo/release-action` 创建 **GitHub prerelease**（名称 `GPUI <版本>`），附上 `wows-ime-gpui_<版本>.msixbundle`。
+4. 从 GitHub Release 下载该 `msixbundle`（包本身未签名，上传 Partner Center 后会由微软签名），在 Partner Center 对应应用 → **包 flight（Package flight）** 中选择目标测试 flight（或先新建 flight 并关联测试 group），在 flight 的提交里上传 bundle 并提交审核。测试时**不要**上传到正式生产提交。若商店生产包仍包含旧的单独 `.msix` 包，新建/更新 flight 提交时以本 bundle 替换旧包（Partner Center 会按架构合并/替换，上传后确认包列表只有这一个 bundle 覆盖 x64+arm64）。
 
 ## 便携单文件 exe（仅本地测试用）
 
@@ -58,7 +74,8 @@ cargo test --release       # release 下 92 项通过、4 个依赖 debug_bounds
 
 ## 目录说明
 
-- `Cargo.toml`：独立包（`wows-ime-gpui`）与独立 `[workspace]`，不参与 `src-tauri` 构建；`panic = "unwind"` 与 Tauri 版一样必须保留。
+- `Cargo.toml`：独立包（`wows-ime-gpui`）与独立 `[workspace]`，不参与 `src-tauri` 构建；`version` 由 GPUI 独立维护；`panic = "unwind"` 与 Tauri 版一样必须保留。
+- `make-msix.ps1` / `tag.ps1`：本地 MSIX bundle 打包脚本 / 独立 `gpui-v*` 测试发布 tag 脚本（对应 `.github/workflows/gpui-release.yml`）。
 - `src/main.rs` / `src/single_instance.rs`：先获取共享命名互斥量（已有实例则尝试激活已有窗口或提示后退出），再初始化数据库/语言/主题并打开窗口（默认 1000×720，最小 860×600）。
 - `src/app.rs`：`WowsApp` 数据结构、构造、通用小工具与主框架渲染；细分逻辑在 `src/app/` 下：`game_path.rs`（第 1 步）、`input_method.rs`（第 2 步与扫描）、`steps.rs`（步骤条与第 3 步写入）、`dialogs.rs`（弹窗）、`settings.rs`（设置页与语言切换）、`tests.rs`（无头 UI 测试）。
 - `src/i18n.rs`：三语 JSON 查找、`auto` 系统语言探测、扫描警告格式化。
