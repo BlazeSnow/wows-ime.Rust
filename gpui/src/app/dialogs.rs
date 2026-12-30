@@ -1,5 +1,7 @@
 //! 添加与删除确认对话框。
 
+use std::rc::Rc;
+
 use super::*;
 
 impl WowsApp {
@@ -18,12 +20,31 @@ impl WowsApp {
         );
         let cancel_text = i18n::t("Dialog/Common/Cancel");
         let ok_text = i18n::t("Dialog/DeleteCustomGamePath/PrimaryButton");
-
-        window.open_dialog(cx, move |dialog, _, _| {
-            let weak_ok = weak.clone();
+        let ok_focus = cx.focus_handle();
+        let focus_once = Cell::new(true);
+        let submit: Rc<dyn Fn(&mut Window, &mut App) -> bool> = {
             let path_ok = path_to_delete.clone();
+            Rc::new(move |window, cx| {
+                weak.update(cx, |this, cx| {
+                    this.confirm_delete_game_path(&path_ok, window, cx)
+                })
+                .unwrap_or(false)
+            })
+        };
+
+        window.open_dialog(cx, move |dialog, window, cx| {
+            if focus_once.replace(false) {
+                ok_focus.focus(window, cx);
+            }
+            let submit_ok = submit.clone();
+            let submit_click = submit.clone();
+            let ok_focus_track = ok_focus.clone();
             dialog
                 .title(title.clone())
+                .overlay_closable(false)
+                .close_button(false)
+                .on_ok(move |_, window, cx| submit_ok(window, cx))
+                .on_cancel(|_, _, _| true)
                 .child(div().text_sm().child(content.clone()))
                 .footer(
                     div()
@@ -44,11 +65,11 @@ impl WowsApp {
                             Button::new("confirm-delete-path")
                                 .danger()
                                 .label(ok_text.clone())
+                                .track_focus(&ok_focus_track)
                                 .on_click(move |_, window, cx| {
-                                    let _ = weak_ok.update(cx, |this, cx| {
-                                        this.confirm_delete_game_path(&path_ok, window, cx);
-                                    });
-                                    window.close_dialog(cx);
+                                    if submit_click(window, cx) {
+                                        window.close_dialog(cx);
+                                    }
                                 }),
                         )),
                 )
@@ -70,17 +91,34 @@ impl WowsApp {
         let cancel_text = i18n::t("Dialog/Common/Cancel");
         let ok_text = i18n::t("Dialog/AddCustomIme/PrimaryButton");
         let initial_focus = Cell::new(true);
+        let submit: Rc<dyn Fn(&mut Window, &mut App) -> bool> = {
+            let input = name_input.clone();
+            let select = category_select.clone();
+            Rc::new(move |window, cx| {
+                let name = input.read(cx).value().to_string();
+                let category = select
+                    .read(cx)
+                    .selected_value()
+                    .and_then(|v| Self::category_from_label(v))
+                    .unwrap_or(ImeCategory::ChineseSimplified);
+                weak.update(cx, |this, cx| {
+                    this.add_custom_ime(&name, category, window, cx)
+                })
+                .unwrap_or(false)
+            })
+        };
 
         window.open_dialog(cx, move |dialog, window, cx| {
             if initial_focus.replace(false) {
                 name_input.focus_handle(cx).focus(window, cx);
             }
-            let weak_ok = weak.clone();
-            let input = name_input.clone();
-            let select = category_select.clone();
+            let submit_ok = submit.clone();
+            let submit_click = submit.clone();
             dialog
                 .title(title.clone())
                 .w(px(420.))
+                .on_ok(move |_, window, cx| submit_ok(window, cx))
+                .on_cancel(|_, _, _| true)
                 .child(
                     div()
                         .flex()
@@ -89,10 +127,10 @@ impl WowsApp {
                         .child(div().text_sm().child(name_label.clone()))
                         .child(with_debug_tag(
                             "add-ime-input".to_string(),
-                            Input::new(&input),
+                            Input::new(&name_input),
                         ))
                         .child(div().text_sm().child(category_label_text.clone()))
-                        .child(Select::new(&select).w_full()),
+                        .child(Select::new(&category_select).w_full()),
                 )
                 .footer(
                     div()
@@ -114,16 +152,9 @@ impl WowsApp {
                                 .primary()
                                 .label(ok_text.clone())
                                 .on_click(move |_, window, cx| {
-                                    let name = input.read(cx).value().to_string();
-                                    let category = select
-                                        .read(cx)
-                                        .selected_value()
-                                        .and_then(|v| Self::category_from_label(v))
-                                        .unwrap_or(ImeCategory::ChineseSimplified);
-                                    let _ = weak_ok.update(cx, |this, cx| {
-                                        this.add_custom_ime(&name, category, window, cx);
-                                    });
-                                    window.close_dialog(cx);
+                                    if submit_click(window, cx) {
+                                        window.close_dialog(cx);
+                                    }
                                 }),
                         )),
                 )
@@ -144,13 +175,28 @@ impl WowsApp {
         );
         let cancel_text = i18n::t("Dialog/Common/Cancel");
         let ok_text = i18n::t("Dialog/DeleteCustomIme/PrimaryButton");
-        let name = item.display_name.clone();
+        let ok_focus = cx.focus_handle();
+        let focus_once = Cell::new(true);
+        let submit: Rc<dyn Fn(&mut Window, &mut App) -> bool> = Rc::new(move |window, cx| {
+            weak.update(cx, |this, cx| {
+                this.confirm_delete_ime(&item.display_name, window, cx)
+            })
+            .unwrap_or(false)
+        });
 
-        window.open_dialog(cx, move |dialog, _, _| {
-            let weak_ok = weak.clone();
-            let name_ok = name.clone();
+        window.open_dialog(cx, move |dialog, window, cx| {
+            if focus_once.replace(false) {
+                ok_focus.focus(window, cx);
+            }
+            let submit_ok = submit.clone();
+            let submit_click = submit.clone();
+            let ok_focus_track = ok_focus.clone();
             dialog
                 .title(title.clone())
+                .overlay_closable(false)
+                .close_button(false)
+                .on_ok(move |_, window, cx| submit_ok(window, cx))
+                .on_cancel(|_, _, _| true)
                 .child(div().text_sm().child(content.clone()))
                 .footer(
                     div()
@@ -171,11 +217,11 @@ impl WowsApp {
                             Button::new("confirm-delete-ime")
                                 .danger()
                                 .label(ok_text.clone())
+                                .track_focus(&ok_focus_track)
                                 .on_click(move |_, window, cx| {
-                                    let _ = weak_ok.update(cx, |this, cx| {
-                                        this.confirm_delete_ime(&name_ok, window, cx);
-                                    });
-                                    window.close_dialog(cx);
+                                    if submit_click(window, cx) {
+                                        window.close_dialog(cx);
+                                    }
                                 }),
                         )),
                 )

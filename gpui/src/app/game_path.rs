@@ -128,7 +128,7 @@ impl WowsApp {
         path: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let was_selected = self.selected_game_path == path;
         self.game_paths.retain(|option| option.path != path);
         self.persist_custom_game_paths(window, cx);
@@ -148,6 +148,7 @@ impl WowsApp {
             i18n::t("Status/CustomGamePathDeleted"),
         );
         cx.notify();
+        true
     }
 
     pub(super) fn render_game_path_step(&self, cx: &mut Context<Self>) -> Div {
@@ -229,6 +230,7 @@ impl WowsApp {
                         .xsmall()
                         .label(i18n::t("DeleteCustomGamePathButtonTemplate.Content"))
                         .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
                             this.request_delete_game_path(option_to_delete.clone(), window, cx);
                         })),
                 ));

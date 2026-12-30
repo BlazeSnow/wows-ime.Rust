@@ -46,22 +46,39 @@ impl WowsApp {
             .unwrap_or_default();
 
         let count = result.candidates.len();
-        let mut scanned: Vec<ImeItem> = result
-            .candidates
-            .into_iter()
-            .map(|candidate| ImeItem {
-                display_name: candidate.display_name,
-                category: candidate.category,
-                is_custom: false,
-                is_selected: false,
-            })
-            .collect();
         let customs: Vec<ImeItem> = self
             .input_methods
             .iter()
             .filter(|item| item.is_custom)
             .cloned()
             .collect();
+        let mut seen_system: Vec<String> = Vec::new();
+        let mut scanned: Vec<ImeItem> = Vec::new();
+        for candidate in result.candidates {
+            let key = candidate.display_name.to_lowercase();
+            // 同名自定义项优先保留，跳过同名系统项，禁止出现同名两行
+            if customs
+                .iter()
+                .any(|item| item.display_name.to_lowercase() == key)
+                || seen_system.contains(&key)
+            {
+                continue;
+            }
+            seen_system.push(key);
+            let existing = self.input_methods.iter().find(|item| {
+                !item.is_custom
+                    && item.display_name.to_lowercase() == candidate.display_name.to_lowercase()
+            });
+            let (category, is_selected) = existing
+                .map(|item| (item.category, item.is_selected))
+                .unwrap_or((candidate.category, false));
+            scanned.push(ImeItem {
+                display_name: candidate.display_name,
+                category,
+                is_custom: false,
+                is_selected,
+            });
+        }
         scanned.extend(customs);
         self.input_methods = scanned;
 
@@ -69,11 +86,20 @@ impl WowsApp {
         self.ensure_category_selects(window, cx);
         self.scan_outcome = Some((count, warning));
 
-        if !silent {
+        if self.advance_after_scan && self.step == 1 {
+            self.advance_after_scan = false;
+            self.step = 2;
+            if !silent {
+                self.report_scan_outcome_now(window, cx);
+            } else {
+                self.report_scan_outcome(window, cx);
+            }
+        } else if !silent {
             self.report_scan_outcome_now(window, cx);
         } else if self.step >= 2 {
             self.report_scan_outcome(window, cx);
         }
+        cx.notify();
     }
 
     pub(super) fn merge_saved_custom_ims(&mut self) {
@@ -111,11 +137,14 @@ impl WowsApp {
             .retain(|key, _| alive.iter().any(|name| name == key));
 
         for item in &self.input_methods {
-            if self.category_selects.contains_key(&item.display_name) {
+            let selected = Self::category_index(item.category);
+            if let Some(select) = self.category_selects.get(&item.display_name) {
+                select.update(cx, |state, cx| {
+                    state.set_selected_index(Some(IndexPath::new(selected)), window, cx);
+                });
                 continue;
             }
             let items = Self::category_items();
-            let selected = Self::category_index(item.category);
             let select =
                 cx.new(|cx| SelectState::new(items, Some(IndexPath::new(selected)), window, cx));
             let name = item.display_name.clone();
@@ -187,7 +216,7 @@ impl WowsApp {
         category: ImeCategory,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let name = display_name.trim();
         if name.is_empty() {
             push_toast(
@@ -196,7 +225,7 @@ impl WowsApp {
                 ToastLevel::Warning,
                 i18n::t("Status/ImeNameEmpty"),
             );
-            return;
+            return false;
         }
         if self
             .input_methods
@@ -209,7 +238,7 @@ impl WowsApp {
                 ToastLevel::Warning,
                 i18n::t("Status/ImeNameExists"),
             );
-            return;
+            return false;
         }
 
         self.input_methods.push(ImeItem {
@@ -227,6 +256,7 @@ impl WowsApp {
             i18n::t("Status/CustomImeAdded"),
         );
         cx.notify();
+        true
     }
 
     pub(super) fn confirm_delete_ime(
@@ -234,30 +264,38 @@ impl WowsApp {
         name: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        self.input_methods.retain(|item| item.display_name != name);
-        self.category_selects.remove(name);
-        self.persist_custom_input_methods(window, cx);
-        push_toast(
-            window,
-            cx,
-            ToastLevel::Success,
-            i18n::t("Status/CustomImeDeleted"),
-        );
-        cx.notify();
+    ) -> bool {
+        let before = self.input_methods.len();
+        self.input_methods
+            .retain(|item| !(item.is_custom && item.display_name == name));
+        let removed = self.input_methods.len() != before;
+        if removed {
+            self.category_selects.remove(name);
+            self.persist_custom_input_methods(window, cx);
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Success,
+                i18n::t("Status/CustomImeDeleted"),
+            );
+            cx.notify();
+        }
+        removed
     }
 
     pub(super) fn report_scan_outcome_now(&self, window: &mut Window, cx: &mut App) {
         let Some((count, warning)) = self.scan_outcome.clone() else {
             return;
         };
-        if count == 0 && !warning.is_empty() {
-            push_toast(
-                window,
-                cx,
-                ToastLevel::Warning,
-                i18n::t_args("Status/ScanCompletedNoImeWithWarning", &[warning]),
-            );
+        if !warning.is_empty() {
+            let message = if count == 0 {
+                i18n::t_args("Status/ScanCompletedNoImeWithWarning", &[warning])
+            } else {
+                let count_text =
+                    i18n::t_args("Status/ScanCompletedWithCount", &[count.to_string()]);
+                format!("{count_text}\n{warning}")
+            };
+            push_toast(window, cx, ToastLevel::Warning, message);
         } else {
             push_toast(
                 window,

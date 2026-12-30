@@ -15,6 +15,11 @@ impl WowsApp {
                     );
                     return;
                 }
+                if self.scan_in_flight {
+                    self.advance_after_scan = true;
+                    cx.notify();
+                    return;
+                }
                 self.report_scan_outcome(window, cx);
             }
             2 => {
@@ -93,11 +98,31 @@ impl WowsApp {
             i18n::t("Dialog/AddConfig/PrimaryButton")
         };
         let weak = cx.entity().downgrade();
+        let ok_focus = cx.focus_handle();
+        let focus_once = std::cell::Cell::new(true);
+        let submit: std::rc::Rc<dyn Fn(&mut Window, &mut App) -> bool> = {
+            let weak = weak.clone();
+            std::rc::Rc::new(move |window, cx| {
+                weak.update(cx, |this, cx| {
+                    this.confirm_write(window, cx);
+                })
+                .is_ok()
+            })
+        };
 
-        window.open_dialog(cx, move |dialog, _, _| {
-            let weak_ok = weak.clone();
+        window.open_dialog(cx, move |dialog, window, cx| {
+            if focus_once.replace(false) {
+                ok_focus.focus(window, cx);
+            }
+            let submit_ok = submit.clone();
+            let submit_click = submit.clone();
+            let ok_focus_track = ok_focus.clone();
             dialog
                 .title(title.clone())
+                .overlay_closable(false)
+                .close_button(false)
+                .on_ok(move |_, window, cx| submit_ok(window, cx))
+                .on_cancel(|_, _, _| true)
                 .child(div().text_sm().child(content.clone()))
                 .footer(
                     div()
@@ -118,11 +143,11 @@ impl WowsApp {
                             Button::new("confirm-write")
                                 .primary()
                                 .label(ok_text.clone())
+                                .track_focus(&ok_focus_track)
                                 .on_click(move |_, window, cx| {
-                                    window.close_dialog(cx);
-                                    let _ = weak_ok.update(cx, |this, cx| {
-                                        this.confirm_write(window, cx);
-                                    });
+                                    if submit_click(window, cx) {
+                                        window.close_dialog(cx);
+                                    }
                                 }),
                         )),
                 )

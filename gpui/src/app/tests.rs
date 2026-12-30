@@ -8,10 +8,13 @@ use std::sync::Mutex;
 // 不用 `use super::*`：避免把根模块里 `gpui_kit::*` 导入的宏 `test` 带进作用域，
 // 否则 `#[gpui::test]` 生成的裸 `#[test]` 会解析成宏自身导致无限自递归。
 use super::{
-    i18n, service, storage, AppState, Entity, ImeCategory, Page, PersistedGamePath,
+    i18n, service, storage, AppState, Entity, ImeCategory, ImeItem, Page, PersistedGamePath,
     PersistedInputMethod, WowsApp, STEAM_DEFAULT_PATH,
 };
-use gpui::{Modifiers, TestAppContext, VisualTestContext};
+use crate::models::{InputMethodScanResult, ScannedImeCandidate};
+use gpui::{
+    point, px, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext,
+};
 use gpui_kit::{component::WindowExt as _, AppContext as _};
 
 fn test_state(tag: &str) -> (AppState, PathBuf) {
@@ -47,6 +50,18 @@ fn test_state(tag: &str) -> (AppState, PathBuf) {
 
 fn draw(vtest: &mut VisualTestContext) {
     vtest.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+fn press_key(vtest: &mut VisualTestContext, key: &str) {
+    let keystroke =
+        vtest.update(|_, cx| Keystroke::parse_with_os(key, cx.platform_info().os).unwrap());
+    vtest.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    vtest.simulate_event(KeyUpEvent { keystroke });
+    vtest.run_until_parked();
 }
 
 fn setup<'a>(
@@ -309,13 +324,15 @@ fn pointer_clicks_drive_ime_dialog_add_duplicate_delete(cx: &mut TestAppContext)
 
     let count_before = app.read_with(vtest, |this, _| this.input_methods.len());
 
-    // 空名称提交：弹窗按原行为关闭，列表不变，并有警告 toast
+    // 空名称提交：弹窗保持打开，列表不变，并有警告 toast；取消后再继续
     click_selector(vtest, "add-custom-ime-btn");
     click_selector(vtest, "confirm-add-ime-btn");
-    vtest.update(|window, cx| assert!(!window.has_active_dialog(cx)));
+    vtest.update(|window, cx| assert!(window.has_active_dialog(cx)));
     app.update(vtest, |this, _| {
         assert_eq!(this.input_methods.len(), count_before);
     });
+    click_selector(vtest, "cancel-add-ime-btn");
+    vtest.update(|window, cx| assert!(!window.has_active_dialog(cx)));
 
     // 点击输入框聚焦后真实模拟键盘输入，再点「添加」
     click_selector(vtest, "add-custom-ime-btn");
@@ -323,6 +340,7 @@ fn pointer_clicks_drive_ime_dialog_add_duplicate_delete(cx: &mut TestAppContext)
     vtest.simulate_input("鼠标点击添加的输入法");
     vtest.update(|_, cx| app.update(cx, |_, _| {}));
     click_selector(vtest, "confirm-add-ime-btn");
+    vtest.update(|window, cx| assert!(!window.has_active_dialog(cx)));
 
     app.update(vtest, |this, _| {
         assert!(this
@@ -331,11 +349,12 @@ fn pointer_clicks_drive_ime_dialog_add_duplicate_delete(cx: &mut TestAppContext)
             .any(|i| i.display_name == "鼠标点击添加的输入法" && i.is_custom && i.is_selected));
     });
 
-    // 重名添加被拒，数量不增加
+    // 重名添加被拒，弹窗保持打开且数量不增加；取消关闭后再继续删除步骤
     click_selector(vtest, "add-custom-ime-btn");
     click_selector(vtest, "add-ime-input");
     vtest.simulate_input("鼠标点击添加的输入法");
     click_selector(vtest, "confirm-add-ime-btn");
+    vtest.update(|window, cx| assert!(window.has_active_dialog(cx)));
     app.update(vtest, |this, _| {
         assert_eq!(
             this.input_methods
@@ -346,6 +365,8 @@ fn pointer_clicks_drive_ime_dialog_add_duplicate_delete(cx: &mut TestAppContext)
             "重名不应重复加入"
         );
     });
+    click_selector(vtest, "cancel-add-ime-btn");
+    vtest.update(|window, cx| assert!(!window.has_active_dialog(cx)));
 
     // 删除：先点取消保留，再点确认移除且落库
     let idx = app.read_with(vtest, |this, _| {
@@ -466,4 +487,386 @@ fn language_preference_normalization_and_roundtrip() {
         r"E:\Games\WoWS"
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "debug_selector 仅在 debug_assertions 下记录边界"
+)]
+fn pointer_clicks_delete_path_button_keeps_selection_and_confirm_rules(
+    cx: &mut TestAppContext,
+) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "del-path-btn");
+
+    // 选中预设路径（非自定义路径），再点击另一条自定义路径的删除按钮
+    click_selector(vtest, "game-path-row-0");
+    app.update(vtest, |this, _| {
+        assert_eq!(this.selected_game_path, STEAM_DEFAULT_PATH);
+    });
+    let custom_idx = app.read_with(vtest, |this, _| {
+        this.game_paths
+            .iter()
+            .position(|p| p.path == r"D:\CustomWoWS" && p.is_custom)
+            .expect("自定义路径 MyCustom 应在列表中")
+    });
+    let del_sel = format!("delete-path-btn-{custom_idx}");
+
+    click_selector(vtest, &del_sel);
+    vtest.update(|window, cx| {
+        assert!(window.has_active_dialog(cx), "点删除按钮应弹出确认框");
+    });
+    app.update(vtest, |this, _| {
+        assert_eq!(
+            this.selected_game_path, STEAM_DEFAULT_PATH,
+            "点击删除按钮不得冒泡选中当前行路径"
+        );
+    });
+
+    // 确认框遮罩点击不应绕过确认直接关闭
+    vtest.simulate_click(point(px(20.), px(300.)), Modifiers::default());
+    vtest.run_until_parked();
+    draw(vtest);
+    vtest.update(|window, cx| {
+        assert!(window.has_active_dialog(cx), "点击遮罩不得关闭确认框");
+    });
+    app.update(vtest, |this, _| {
+        assert_eq!(this.selected_game_path, STEAM_DEFAULT_PATH);
+    });
+
+    // 取消按钮关闭且保留路径与选中项
+    click_selector(vtest, "cancel-delete-path-btn");
+    vtest.update(|window, cx| assert!(!window.has_active_dialog(cx)));
+    app.update(vtest, |this, _| {
+        assert!(this.game_paths.iter().any(|p| p.path == r"D:\CustomWoWS"));
+        assert_eq!(this.selected_game_path, STEAM_DEFAULT_PATH);
+    });
+
+    // Esc 取消同样保留路径与选中项
+    click_selector(vtest, &del_sel);
+    vtest.update(|window, cx| assert!(window.has_active_dialog(cx)));
+    vtest.simulate_keystrokes("escape");
+    draw(vtest);
+    vtest.update(|window, cx| assert!(!window.has_active_dialog(cx)));
+    app.update(vtest, |this, _| {
+        assert!(this.game_paths.iter().any(|p| p.path == r"D:\CustomWoWS"));
+        assert_eq!(this.selected_game_path, STEAM_DEFAULT_PATH);
+    });
+
+    // Enter 默认确认删除未选中路径，原选中路径保持不变
+    click_selector(vtest, &del_sel);
+    draw(vtest);
+    vtest.run_until_parked();
+    draw(vtest);
+    press_key(vtest, "enter");
+    draw(vtest);
+    vtest.update(|window, cx| assert!(!window.has_active_dialog(cx)));
+    app.update(vtest, |this, _| {
+        assert!(!this.game_paths.iter().any(|p| p.path == r"D:\CustomWoWS"));
+        assert_eq!(this.selected_game_path, STEAM_DEFAULT_PATH);
+    });
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[gpui::test]
+fn add_ime_dialog_enter_submits_and_invalid_input_keeps_open(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "add-ime-enter");
+
+    let settle_dialog = |vtest: &mut VisualTestContext| {
+        draw(vtest);
+        vtest.run_until_parked();
+        draw(vtest);
+        vtest.run_until_parked();
+    };
+
+    // 空名称按 Enter：弹窗保持打开且不新增
+    let count_before = app.read_with(vtest, |this, _| this.input_methods.len());
+    vtest.update(|window, cx| app.update(cx, |this, cx| this.open_add_ime_dialog(window, cx)));
+    settle_dialog(vtest);
+    vtest.simulate_keystrokes("enter");
+    draw(vtest);
+    vtest.update(|window, cx| {
+        assert!(window.has_active_dialog(cx), "空名称按 Enter 后弹窗应保持打开")
+    });
+    app.update(vtest, |this, _| {
+        assert_eq!(this.input_methods.len(), count_before);
+    });
+
+    // 重名按 Enter：弹窗保持打开且输入内容保留
+    vtest.simulate_input("SavedCustomIme");
+    vtest.simulate_keystrokes("enter");
+    draw(vtest);
+    vtest.update(|window, cx| {
+        assert!(window.has_active_dialog(cx), "重名按 Enter 后弹窗应保持打开");
+        let input_value = window
+            .focused_input(cx)
+            .and_then(|any| any.as_input().cloned())
+            .map(|entity| entity.read(cx).value().to_string());
+        assert_eq!(input_value.as_deref(), Some("SavedCustomIme"), "校验失败应保留输入内容");
+    });
+
+    // Esc 取消关闭弹窗
+    vtest.simulate_keystrokes("escape");
+    draw(vtest);
+    vtest.update(|window, cx| assert!(!window.has_active_dialog(cx)));
+
+    // 输入新名称按 Enter：添加成功并关闭弹窗
+    vtest.update(|window, cx| app.update(cx, |this, cx| this.open_add_ime_dialog(window, cx)));
+    settle_dialog(vtest);
+    vtest.simulate_input("回车添加的输入法");
+    vtest.simulate_keystrokes("enter");
+    draw(vtest);
+    vtest.run_until_parked();
+    vtest.update(|window, cx| assert!(!window.has_active_dialog(cx), "Enter 成功添加后应关闭弹窗"));
+    app.update(vtest, |this, _| {
+        assert_eq!(
+            this.input_methods
+                .iter()
+                .filter(|i| i.display_name == "回车添加的输入法" && i.is_custom && i.is_selected)
+                .count(),
+            1
+        );
+    });
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[gpui::test]
+fn rescan_preserves_selection_and_category_and_syncs_selects(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "rescan-merge");
+
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            let initial = InputMethodScanResult {
+                candidates: vec![
+                    ScannedImeCandidate {
+                        display_name: "AlphaIme".into(),
+                        category: ImeCategory::ChineseSimplified,
+                        confidence: 1,
+                    },
+                    ScannedImeCandidate {
+                        display_name: "CollideIme".into(),
+                        category: ImeCategory::ChineseSimplified,
+                        confidence: 1,
+                    },
+                ],
+                warning_code: None,
+                warning_arguments: None,
+            };
+            this.apply_scan_result(initial, true, window, cx);
+
+            if let Some(alpha) = this
+                .input_methods
+                .iter_mut()
+                .find(|i| i.display_name == "AlphaIme")
+            {
+                alpha.is_selected = true;
+                alpha.category = ImeCategory::Japanese;
+            }
+            this.add_custom_ime("KeepCustomIme", ImeCategory::ChineseTraditional, window, cx);
+            // 模拟与系统项同名（忽略大小写）的既有自定义项
+            this.input_methods.push(ImeItem {
+                display_name: "collideime".into(),
+                category: ImeCategory::ChineseTraditional,
+                is_custom: true,
+                is_selected: true,
+            });
+            this.ensure_category_selects(window, cx);
+
+            let rescan = InputMethodScanResult {
+                candidates: vec![
+                    ScannedImeCandidate {
+                        display_name: "AlphaIme".into(),
+                        category: ImeCategory::ChineseTraditional,
+                        confidence: 1,
+                    },
+                    ScannedImeCandidate {
+                        display_name: "COLLIDEIME".into(),
+                        category: ImeCategory::ChineseSimplified,
+                        confidence: 1,
+                    },
+                    ScannedImeCandidate {
+                        display_name: "KeepCustomIme".into(),
+                        category: ImeCategory::ChineseSimplified,
+                        confidence: 1,
+                    },
+                    ScannedImeCandidate {
+                        display_name: "BrandNewIme".into(),
+                        category: ImeCategory::Japanese,
+                        confidence: 1,
+                    },
+                ],
+                warning_code: None,
+                warning_arguments: None,
+            };
+            this.apply_scan_result(rescan, false, window, cx);
+
+            let alpha = this
+                .input_methods
+                .iter()
+                .find(|i| i.display_name == "AlphaIme")
+                .unwrap();
+            assert!(!alpha.is_custom && alpha.is_selected);
+            assert_eq!(alpha.category, ImeCategory::Japanese);
+
+            let collide_rows: Vec<&ImeItem> = this
+                .input_methods
+                .iter()
+                .filter(|i| i.display_name.to_lowercase() == "collideime")
+                .collect();
+            assert_eq!(collide_rows.len(), 1, "自定义与系统同名时只能保留一条");
+            assert!(collide_rows[0].is_custom);
+            assert_eq!(collide_rows[0].category, ImeCategory::ChineseTraditional);
+            assert!(collide_rows[0].is_selected);
+
+            let custom_rows: Vec<&ImeItem> = this
+                .input_methods
+                .iter()
+                .filter(|i| i.display_name == "KeepCustomIme")
+                .collect();
+            assert_eq!(custom_rows.len(), 1);
+            assert!(custom_rows[0].is_custom);
+            assert_eq!(custom_rows[0].category, ImeCategory::ChineseTraditional);
+
+            let new_item = this
+                .input_methods
+                .iter()
+                .find(|i| i.display_name == "BrandNewIme")
+                .unwrap();
+            assert!(!new_item.is_custom && !new_item.is_selected);
+            assert_eq!(new_item.category, ImeCategory::Japanese);
+
+            // 所有行的 SelectState 选中索引与值均与模型分类一致
+            let labels = WowsApp::category_items();
+            for item in &this.input_methods {
+                let expected_idx = WowsApp::category_index(item.category);
+                let select = this
+                    .category_selects
+                    .get(&item.display_name)
+                    .expect("每个输入法都应有分类下拉状态")
+                    .read(cx);
+                let selected = select.selected_index(cx).expect("下拉框应有选中索引");
+                assert_eq!(selected.row, expected_idx, "{}", item.display_name);
+                assert_eq!(
+                    select.selected_value(),
+                    Some(&labels[expected_idx]),
+                    "{}",
+                    item.display_name
+                );
+            }
+
+            // 删除自定义项不得误删同名系统项；系统项删除返回 false
+            assert!(!this.confirm_delete_ime("AlphaIme", window, cx));
+            assert!(this.input_methods.iter().any(|i| i.display_name == "AlphaIme"));
+            assert!(this.confirm_delete_ime("collideime", window, cx));
+            assert!(!this
+                .input_methods
+                .iter()
+                .any(|i| i.display_name == "collideime"));
+
+            // warning 非空时无论 count 是否为 0 都应弹 Warning toast 而不 panic
+            let notes_before = window.notifications(cx).len();
+            this.scan_outcome = Some((3, "部分输入法读取失败".into()));
+            this.report_scan_outcome_now(window, cx);
+            this.scan_outcome = Some((0, "输入法服务不可用".into()));
+            this.report_scan_outcome_now(window, cx);
+            assert!(window.notifications(cx).len() >= notes_before + 2);
+        });
+    });
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[gpui::test]
+fn go_next_waits_for_inflight_scan_and_startup_shows_saved_custom_ims(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    cx.update(gpui_kit::init);
+    let (state, temp_dir) = test_state("scan-gate");
+
+    let holder: std::rc::Rc<std::cell::RefCell<Option<Entity<WowsApp>>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(None));
+    let holder_inner = holder.clone();
+    let (_, vtest) = cx.add_window_view(move |window, cx| {
+        let app = cx.new(|cx| WowsApp::new(state, window, cx));
+        *holder_inner.borrow_mut() = Some(app.clone());
+        gpui_kit::base::Root::new(app, window, cx)
+    });
+    let app = holder.borrow().clone().unwrap();
+
+    // 已保存的自定义输入法与下拉框在构造时即已合并（不依赖扫描结果回写）
+    app.update(vtest, |this, cx| {
+        let saved = this
+            .input_methods
+            .iter()
+            .find(|i| i.display_name == "SavedCustomIme")
+            .expect("启动时应合并已保存自定义输入法");
+        assert!(saved.is_custom);
+        assert_eq!(saved.category, ImeCategory::Japanese);
+        assert!(this.category_selects.contains_key("SavedCustomIme"));
+        assert_eq!(this.step, 1);
+        // 模拟一次进行中的扫描，验证等待推进逻辑
+        this.scan_in_flight = true;
+        this.scan_outcome = None;
+        let _ = cx;
+    });
+
+    vtest.update(|window, cx| app.update(cx, |this, cx| this.go_next(window, cx)));
+    app.update(vtest, |this, _| {
+        assert_eq!(this.step, 1, "扫描未完成时点下一步不应立即进入第 2 步");
+        assert!(this.advance_after_scan);
+    });
+
+    // 扫描结果应用后自动推进到第 2 步
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            this.apply_scan_result(
+                InputMethodScanResult {
+                    candidates: vec![ScannedImeCandidate {
+                        display_name: "扫描完成输入法".into(),
+                        category: ImeCategory::ChineseSimplified,
+                        confidence: 1,
+                    }],
+                    warning_code: None,
+                    warning_arguments: None,
+                },
+                true,
+                window,
+                cx,
+            );
+        });
+    });
+    app.update(vtest, |this, _| {
+        assert!(!this.scan_in_flight);
+        assert_eq!(this.step, 2, "扫描完成后应自动推进到第 2 步");
+        assert!(!this.advance_after_scan);
+    });
+
+    // 第 2 步仍校验至少勾选一个输入法
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            for item in &mut this.input_methods {
+                item.is_selected = false;
+            }
+            this.go_next(window, cx);
+            assert_eq!(this.step, 2);
+        });
+    });
+
+    let _ = fs::remove_dir_all(&temp_dir);
 }

@@ -115,6 +115,7 @@ pub struct WowsApp {
     language_select: Entity<SelectState<Vec<String>>>,
     language_pref: String,
     scan_in_flight: bool,
+    advance_after_scan: bool,
     scan_outcome: Option<(usize, String)>,
     scan_notified: bool,
     _subscriptions: Vec<Subscription>,
@@ -168,11 +169,14 @@ impl WowsApp {
             language_select,
             language_pref,
             scan_in_flight: false,
+            advance_after_scan: false,
             scan_outcome: None,
             scan_notified: false,
             _subscriptions: vec![lang_sub, appearance_sub],
         };
 
+        app.merge_saved_custom_ims();
+        app.ensure_category_selects(window, cx);
         app.start_scan(true, window, cx);
         app
     }
