@@ -1,9 +1,11 @@
-// 本地化资源一致性校验（对应原版 Verify-LocalizationResources.ps1 的三条规则）：
-// 1) 单语言内键不重复；2) 各语言键集合一致；3) 每键格式占位符集合一致。
+// 本地化资源一致性校验（对应原版 Verify-LocalizationResources.ps1 的三条规则 + GPUI 副本同步）：
+// 1) 单语言内键不重复；2) 各语言键集合一致；3) 每键格式占位符集合一致；
+// 4) 若 gpui/locales 存在，其中三份 JSON 与 src/locales 对应文件内容完全一致。
 import fs from "node:fs";
 import path from "node:path";
 
 const LOCALES_DIR = path.resolve(process.cwd(), "src/locales");
+const GPUI_LOCALES_DIR = path.resolve(process.cwd(), "gpui/locales");
 const FILES = ["zh-Hans.json", "zh-Hant.json", "ja.json"];
 
 function readKeys(file) {
@@ -60,7 +62,30 @@ for (const key of baseKeys) {
   }
 }
 
+const hasGpuiLocales = fs.existsSync(GPUI_LOCALES_DIR);
+if (hasGpuiLocales) {
+  for (const file of FILES) {
+    const gpuiPath = path.join(GPUI_LOCALES_DIR, file);
+    if (!fs.existsSync(gpuiPath)) {
+      console.error(`[gpui/locales] missing file: ${file}`);
+      failed = true;
+      continue;
+    }
+    const rootText = fs.readFileSync(path.join(LOCALES_DIR, file), "utf8");
+    const gpuiText = fs.readFileSync(gpuiPath, "utf8");
+    if (gpuiText !== rootText) {
+      console.error(
+        `[gpui/locales/${file}] content differs from src/locales/${file} (copy the root locale file to sync)`,
+      );
+      failed = true;
+    }
+  }
+}
+
 if (failed) {
   process.exit(1);
 }
-console.log(`Localization resources are valid: ${baseKeys.length} keys in ${FILES.join(" and ")}.`);
+const gpuiNote = hasGpuiLocales ? " (and gpui/locales in sync)" : "";
+console.log(
+  `Localization resources are valid: ${baseKeys.length} keys in ${FILES.join(" and ")}${gpuiNote}.`,
+);

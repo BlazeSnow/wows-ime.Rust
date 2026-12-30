@@ -10,6 +10,8 @@
 | `src-tauri/tauri.conf.json` | `version` | `version.ps1` |
 | `src-tauri/Cargo.toml` | `[package].version` | `version.ps1` |
 | `src-tauri/Cargo.lock` | 根包 `version` | `version.ps1` |
+| `gpui/Cargo.toml` | `[package].version` | `version.ps1` |
+| `gpui/Cargo.lock` | 根包 `wows-ime-gpui` 的 `version` | `version.ps1` |
 
 | 字段 | 格式 | 说明 |
 | --- | --- | --- |
@@ -17,7 +19,7 @@
 
 **本项目只发布到微软商店，不做 MSI 打包**，因此没有 `msiVersion`（MSI 发布序列号），
 也没有 `baseVersion`（版本线基线），`tauri.conf.json` 里也没有 `bundle.windows.wix` 段。
-`version.ps1` / `tag.ps1` 已按此裁剪：只同步与校验上表中的四处 `version`。
+`version.ps1` 同步上表中除 `package.json` 外的五处 `version`（`gpui/` 两处仅在 `gpui/Cargo.toml` 存在时处理）；`tag.ps1` 校验它们与 `package.json` 全部一致后才允许打 tag。
 
 商店包的版本另有要求：包版本必须是四段式 `x.y.z.w`。本项目用日期式三段版本
 （如 `2026.10.20`），打包时自动补 `.0` 得到 `2026.10.20.0`；tag 同样按四段式打，
@@ -26,7 +28,7 @@
 ## 发布流程
 
 1. 在 `package.json` 手动修改 `version`。
-2. 运行 `version.ps1` 把版本号同步到其余三处。
+2. 运行 `version.ps1` 把版本号同步到其余五处（含 `gpui/Cargo.toml` 与 `gpui/Cargo.lock`）。
 3. 更新更新日志（`CHANGELOG.md` 已迁至官网 <https://wows.blazesnow.com/CHANGELOG>，本仓库只留跳转说明）。
 4. 提交改动。
 5. 运行 `tag.ps1`：校验各版本文件与 `package.json` 一致（不一致则拒绝），确认后打 tag 并推送，触发发布工作流。
@@ -48,7 +50,9 @@ tag 格式为 `v` + `version`，三段式自动补 `.0`（如 `v2026.10.20.0`）
 | `scripts/make-msix.ps1` | 逐架构 `makeappx pack` → `makeappx bundle` |
 | `.github/workflows/release.yml` | 推送 `v*` tag 时构建 x64 + arm64 并发布 bundle |
 
-打包脚本默认从 `package.json` 取版本号并补足四段式（`2026.10.20` → `2026.10.20.0`），也可用 `-Version` 显式指定。`makeappx` 与 `makepri` 来自 Windows SDK，脚本会自行扫描所有固定磁盘下的 `Windows Kits\10\bin` 定位，不假设安装盘符。
+打包脚本默认从 `package.json` 取版本号并补足四段式（`2026.10.20` → `2026.10.20.0`），也可用 `-Version` 显式指定。
+
+GPUI 原生版的本地打包脚本为 `gpui/make-msix.ps1`：单独运行时默认取 `gpui/Cargo.toml` 的 `version`（支持 `x.y.z` 自动补 `.0` 或 `x.y.z.w` 四段数字），也可用 `-Version` 指定。但正式商店版本发布仍以根 `package.json` + `version.ps1` + `tag.ps1` 为准：当前 `gpui/Cargo.toml` 的 `2027.1.1` 是刻意高于商店版 `2026.12.22` 的接替预备版本，正式发布时在 `package.json` 改为目标版本并运行 `version.ps1` 统一全部位置（再跑 `tag.ps1` 校验），不要把本地 `-Version` 当作正式发版流程。GPUI 的清单 `MinVersion` 会由脚本提至 `10.0.18362.0`（不改根模板），并带架构参数与 PE Machine 校验，细节见 [gpui/README.md](../gpui/README.md)。`makeappx` 与 `makepri` 来自 Windows SDK，脚本会自行扫描所有固定磁盘下的 `Windows Kits\10\bin` 定位，不假设安装盘符。
 
 单架构与多架构：
 

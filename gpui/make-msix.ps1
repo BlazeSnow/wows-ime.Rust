@@ -10,7 +10,7 @@ param(
     [string]$Configuration = "release",
     # 目标架构，逗号分隔（x64 / x64,arm64）
     [string]$TargetArch = "x64",
-    # 与 TargetArch 一一对应的 Rust target triple，逗号分隔；空段 = 宿主默认目标目录
+    # 与 TargetArch 一一对应的 Rust target triple，逗号分隔；非空段必须与架构匹配，空段自动推断（arm64→aarch64，x64→宿主默认）
     [string]$RustTarget = "",
     # 跳过 cargo 编译，直接打包已有产物
     [switch]$SkipBuild,
@@ -45,31 +45,74 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$' -and $Version -notmatch '^\d+\.\d+\.\d+
 if ($Version -match '^\d+\.\d+\.\d+$') { $Version = "$Version.0" }
 
 $ArchList = @($TargetArch -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($ArchList.Count -lt 1) { throw "至少指定一个目标架构（x64 或 arm64）" }
 foreach ($a in $ArchList) {
     if (@('x64', 'arm64') -notcontains $a) { throw "无效的目标架构: $a（仅支持 x64 / arm64）" }
 }
-$TripleList = @($RustTarget -split ',' | ForEach-Object { $_.Trim() })
 
-# ---- 定位 MSVC 与 CMake（libsqlite3-sys 编译 bundled SQLite 需要 cl.exe / cmake）----
-function Test-CMakeOnPath {
-    $null = Get-Command cmake.exe -ErrorAction SilentlyContinue
-    return $null -ne $null
+$ArchTripleMap = @{ 'x64' = 'x86_64-pc-windows-msvc'; 'arm64' = 'aarch64-pc-windows-msvc' }
+$TripleList = @($RustTarget -split ',' | ForEach-Object { $_.Trim() })
+if ($TripleList.Count -gt $ArchList.Count) {
+    throw "-RustTarget 段数（$($TripleList.Count)）超过 -TargetArch 架构数（$($ArchList.Count)）：$RustTarget"
 }
-if (-not (Test-CMakeOnPath)) {
-    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-    if (Test-Path $vswhere) {
-        $vsRoot = & $vswhere -latest -property installationPath
-        if ($vsRoot) {
-            $vsCmake = Join-Path $vsRoot "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
-            if (Test-Path (Join-Path $vsCmake "cmake.exe")) {
-                $env:Path = "$vsCmake;$env:Path"
-            }
+$ResolvedRtList = @()
+for ($i = 0; $i -lt $ArchList.Count; $i++) {
+    $arch = $ArchList[$i]
+    $explicitRt = if ($i -lt $TripleList.Count) { $TripleList[$i] } else { '' }
+    if ($explicitRt) {
+        $expectedRt = $ArchTripleMap[$arch]
+        if ($explicitRt -ne $expectedRt) {
+            throw "-RustTarget 与 -TargetArch 不匹配：第 $($i + 1) 个架构 $arch 期望 $expectedRt，实际传入 $explicitRt"
         }
+        $ResolvedRtList += $explicitRt
+    }
+    elseif ($arch -eq 'arm64') {
+        # arm64 省略 triple 时必须交叉编译 aarch64，不能误编宿主 x64 再标成 arm64
+        $ResolvedRtList += $ArchTripleMap['arm64']
+    }
+    else {
+        # x64 在 AMD64 宿主机保持 ''（读 target/release 宿主目录）；非 x64 宿主显式指定 x86_64 triple
+        $ResolvedRtList += $(if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') { '' } else { $ArchTripleMap['x64'] })
     }
 }
+Write-Host "目标架构与 Rust target 对应关系: " -NoNewline
+for ($i = 0; $i -lt $ArchList.Count; $i++) {
+    $rtLabel = if ($ResolvedRtList[$i]) { $ResolvedRtList[$i] } else { '<宿主默认>' }
+    Write-Host ("{0}=>{1} " -f $ArchList[$i], $rtLabel) -NoNewline
+}
+Write-Host ""
+
+# 校验 exe 的 PE Machine 字段与目标架构一致，防止拿错目录的旧产物打包
+function Assert-PeMachineMatchesArch($ExePath, $Arch) {
+    if (-not (Test-Path -LiteralPath $ExePath)) { throw "找不到编译产物: $ExePath" }
+    $bytes = [System.IO.File]::ReadAllBytes($ExePath)
+    if ($bytes.Length -lt 0x40) { throw "PE 校验失败（文件太小）: $ExePath" }
+    if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { throw "PE 校验失败（缺少 MZ 头，非 PE 可执行文件）: $ExePath" }
+    $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+    if ($peOffset -lt 0 -or ($peOffset + 6) -gt $bytes.Length) { throw "PE 校验失败（PE 头偏移越界）: $ExePath" }
+    if ($bytes[$peOffset] -ne 0x50 -or $bytes[$peOffset + 1] -ne 0x45 -or $bytes[$peOffset + 2] -ne 0 -or $bytes[$peOffset + 3] -ne 0) {
+        throw "PE 校验失败（缺少 PE 签名）: $ExePath"
+    }
+    $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+    $expected = switch ($Arch) {
+        'x64' { 0x8664 }
+        'arm64' { 0xAA64 }
+        default { throw "PE 校验不支持的目标架构: $Arch" }
+    }
+    if ($machine -ne $expected) {
+        $machineHex = '0x{0:X4}' -f $machine
+        $expectedHex = '0x{0:X4}' -f $expected
+        $actualArch = switch ($machine) { 0x8664 { 'x64' } 0xAA64 { 'arm64' } default { '未知' } }
+        throw "PE 机器类型不匹配：$ExePath 期望 $Arch ($expectedHex)，实际为 $actualArch ($machineHex)"
+    }
+    Write-Host ("PE 校验通过: {0} -> {1} (Machine=0x{2:X4})" -f (Split-Path $ExePath -Leaf), $Arch, $machine) -ForegroundColor DarkGray
+}
+
+# bundled SQLite 经 libsqlite3-sys 的 cc crate 直接调用 MSVC cl.exe 编译，无需 CMake
 
 # ---- cargo target 目录 ----
 $cargoMeta = cargo metadata --manifest-path $CargoToml --no-deps --format-version 1 | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or -not $cargoMeta) { throw "cargo metadata 读取失败（请检查 Cargo.toml 是否有效）" }
 $CargoTarget = $cargoMeta.target_directory
 
 # ---- 编译 ----
@@ -77,15 +120,16 @@ if (-not $SkipBuild) {
     Push-Location $GpuiDir
     try {
         for ($i = 0; $i -lt $ArchList.Count; $i++) {
-            $rt = if ($i -lt $TripleList.Count) { $TripleList[$i] } else { '' }
+            $arch = $ArchList[$i]
+            $rt = $ResolvedRtList[$i]
             if ($rt) {
                 Write-Host "构建 $arch ($rt) ..." -ForegroundColor Cyan
                 cargo build --$Configuration --target $rt
             } else {
-                Write-Host "构建 $($ArchList[$i])（宿主默认目标）..." -ForegroundColor Cyan
+                Write-Host "构建 $arch（宿主默认目标）..." -ForegroundColor Cyan
                 cargo build --$Configuration
             }
-            if ($LASTEXITCODE -ne 0) { throw "cargo build 失败（$($ArchList[$i])）" }
+            if ($LASTEXITCODE -ne 0) { throw "cargo build 失败（$arch）" }
         }
     }
     finally {
@@ -139,9 +183,13 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $MsixPaths = @()
 
+# GPUI 二进制静态导入系统 icuuc.dll（Windows 10 1903 / build 18362 起内置），包最低系统版本须不低于 10.0.18362.0；
+# 根模板同时供 Tauri 版使用，故只在 stage 清单中替换。
+$MinOsVersion = '10.0.18362.0'
+
 for ($i = 0; $i -lt $ArchList.Count; $i++) {
     $arch = $ArchList[$i]
-    $rt = if ($i -lt $TripleList.Count) { $TripleList[$i] } else { '' }
+    $rt = $ResolvedRtList[$i]
     $targetRoot = if ($rt) {
         Join-Path $CargoTarget (Join-Path $rt $Configuration)
     } else {
@@ -149,7 +197,7 @@ for ($i = 0; $i -lt $ArchList.Count; $i++) {
     }
     # 源码里包名是 wows-ime-gpui，所以编译产物是 wows-ime-gpui.exe；进包统一命名 wows-ime.exe
     $builtExe = Join-Path $targetRoot "wows-ime-gpui.exe"
-    if (-not (Test-Path $builtExe)) { throw "找不到编译产物: $builtExe（请先构建对应目标或检查 RustTarget 参数）" }
+    Assert-PeMachineMatchesArch $builtExe $arch
 
     $stageDir = Join-Path $OutDir "stage-$arch"
     New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "Assets") | Out-Null
@@ -157,6 +205,11 @@ for ($i = 0; $i -lt $ArchList.Count; $i++) {
 
     $manifest = (Get-Content $ManifestTpl -Raw -Encoding UTF8) `
         -replace '@VERSION@', $Version -replace '@ARCH@', $arch
+    $expectedMin = 'MinVersion="' + $MinOsVersion + '"'
+    $manifest = $manifest.Replace('MinVersion="10.0.17763.0"', $expectedMin)
+    if (-not $manifest.Contains($expectedMin) -or $manifest.Contains('MinVersion="10.0.17763.0"')) {
+        throw "清单 MinVersion 替换失败：期望 $MinOsVersion（请检查根模板 MinVersion 写法）"
+    }
     [System.IO.File]::WriteAllText(
         (Join-Path $stageDir "AppxManifest.xml"),
         $manifest,
@@ -180,7 +233,7 @@ for ($i = 0; $i -lt $ArchList.Count; $i++) {
     Get-ChildItem (Join-Path $stageDir "Assets") -File | ForEach-Object {
         $lines += ('"{0}" "Assets\{1}"' -f $_.FullName, $_.Name)
     }
-    [System.IO.File]::WriteAllLines($packMapping, $lines, [System.Text.Encoding]::ASCII)
+    [System.IO.File]::WriteAllLines($packMapping, $lines, $utf8NoBom)
 
     Write-Host "正在打包 $msixName ..."
     & $MakeAppx pack /f $packMapping /p $msixPath /o | Out-Null
@@ -203,7 +256,7 @@ $lines = @('[Files]')
 foreach ($p in $MsixPaths) {
     $lines += ('"{0}" "{1}"' -f $p, (Split-Path $p -Leaf))
 }
-[System.IO.File]::WriteAllLines($bundleMapping, $lines, [System.Text.Encoding]::ASCII)
+[System.IO.File]::WriteAllLines($bundleMapping, $lines, $utf8NoBom)
 
 Write-Host "正在合并 $bundleName ..."
 # /bv 必须显式指定，否则 bundle 版本会取打包时刻的 UTC 时间

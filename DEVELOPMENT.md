@@ -9,7 +9,7 @@ wows-ime（Tauri 2 重构版）的开发索引。**本文件只作索引与速�
 
 本仓库是 wows-ime 的 Tauri 2 重构版（原版为 WinUI 3 应用）。产品定位、红线与对外承诺见 [references/product-spec.md](references/product-spec.md)。
 
-在 `gpui` 分支上，仓库根目录另有独立的 `gpui/` 目录（独立 `[workspace]` 的 Rust crate）：用 `gpui-kit`（原生 GPUI 组件，无 WebView2）复刻同一套业务与界面，说明见 [gpui/README.md](gpui/README.md)。它与 Tauri 版共用 `%APPDATA%\com.blazesnow.wowsime\settings.db`，并直接复用 `src-tauri` 的业务模块源码与测试。
+在 `gpui` 分支上，仓库根目录另有独立的 `gpui/` 目录（独立 `[workspace]` 的 Rust crate）：用 `gpui-kit`（原生 GPUI 组件，无 WebView2）复刻同一套业务与界面，说明见 [gpui/README.md](gpui/README.md)。它与 Tauri 版共用 `%APPDATA%\com.blazesnow.wowsime\settings.db`，业务模块与测试移植自 `src-tauri`（复制到 `gpui/src` 的独立副本，独立 `[workspace]`，后续改动需与 `src-tauri` 保持同步），本地化三份 JSON 由 Rust 单测与 `tools/check-locales.mjs` 双重校验与根目录一致；GPUI 另含按项增量事务持久化、与 Tauri 共享的单实例互斥量与 GPUI UI 测试。`version.ps1` / `tag.ps1` 已覆盖 `gpui/Cargo.toml` 与 `gpui/Cargo.lock` 的版本同步与一致性校验，GPUI 商店包本地构建脚本为 `gpui/make-msix.ps1`。
 
 ## 2. 技术栈
 

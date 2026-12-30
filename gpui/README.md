@@ -7,20 +7,14 @@
 - 业务层模块（`gameconfig`、`scanner`、`storage`、`models`、`language`、`error`、`state`）直接从 `src-tauri/src` 移植，连同单元测试一起保留，生成的 `ime_config.xml` 与 WinUI 3 / Tauri 版完全一致（UTF-8 无 BOM、分组顺序简→日→繁）。
 - **共用同一个数据库**：数据目录沿用 Tauri 版的 `%APPDATA%\com.blazesnow.wowsime\settings.db`，所以从 Tauri 版切换到 GPUI 版会自动沿用已选路径、自定义游戏路径、自定义输入法和语言偏好；旧 WinUI 3 版数据迁移逻辑同样保留。自定义路径与自定义输入法的增删/分类修改改为按主键增量写库（多步写入走单事务），先落库成功再更新内存，不再全量快照覆盖其它行。两版还共用同一个单实例命名互斥量（`com.blazesnow.wowsime-sim`），防止双开或两版同时运行互写数据库。
 - 界面结构对齐原版本：左侧「主页 / 设置」导航（切页保留向导状态），主页三步向导、toast 通知、覆盖/新增确认弹窗、自定义路径与自定义输入法增删、设置页语言切换（立即生效）与官网/仓库/版本卡片。
-- 多语言复用 `src/locales/*.json`（复制到本目录 `locales/`，根目录文案变动时需同步复制过来；单测校验 101 键完整且两份文件内容一致），用 Rust 端查找器支持扁平键与 `{0}` 占位符；同时调用 `gpui-kit` 的 `set_locale` 让组件内置文案跟随语言。
+- 多语言复用 `src/locales/*.json`（复制到本目录 `locales/`，根目录文案变动时需同步复制过来；Rust 单测与 `tools/check-locales.mjs` 双重校验 101 键完整且与根目录文件逐字节一致），用 Rust 端查找器支持扁平键与 `{0}` 占位符；同时调用 `gpui-kit` 的 `set_locale` 让组件内置文案跟随语言。
 - 窗口图标通过 `build.rs` + `winresource` 嵌入 exe；PerMonitorV2 DPI 感知与应用清单由 GPUI 平台层自带（不要再重复嵌清单，否则链接报 CVT1100 资源重复）。
 
 ## 构建与运行
 
 前置条件（Windows）：
 
-- Rust `1.100+`（msvc 工具链）与 Visual Studio 2022 C++ 构建工具
-- CMake：若本机没有独立安装，可使用 Visual Studio 自带的那份加入 `PATH`：
-
-```powershell
-$vsDir = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-$env:Path = "$vsDir\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;$env:Path"
-```
+- Rust `1.100+`（msvc 工具链）与 Visual Studio 2022 MSVC C++ 生成工具（`cl.exe` 可用即可；bundled SQLite 经 `libsqlite3-sys` 的 `cc` crate 直接调用 MSVC 编译，不需要 CMake）
 
 ## 打包 MSIX bundle
 
@@ -34,15 +28,15 @@ GPUI Kit 只产出原生 exe，MSIX 打包由本目录的 `make-msix.ps1` 完成
 .\make-msix.ps1 -Version 2026.12.22.0 -SkipBuild # 用已有编译产物直接打包
 ```
 
-- 版本默认取 `gpui/Cargo.toml` 的 `version` 并补足四段式（如 `2026.12.22` → `2026.12.22.0`）。
-- 脚本在 `cmake` 不在 `PATH` 时会通过 `vswhere` 自动加入 Visual Studio 自带 CMake 目录（编译 bundled SQLite 需要）。
-- arm64 编译本机需要已安装 ARM64 C++ 交叉工具链与 `aarch64-pc-windows-msvc` Rust target。
+- 版本默认取 `gpui/Cargo.toml` 的 `version` 并补足四段式（如 `2027.1.1` → `2027.1.1.0`）。当前 `gpui/Cargo.toml` 的 `2027.1.1` 是刻意高于商店 Tauri 版 `2026.12.22` 的接替预备版本：根目录 `version.ps1` 会把 `package.json` 的版本同步到 `gpui/Cargo.toml` 与 `gpui/Cargo.lock`，`tag.ps1` 也会校验这两处；正式商店发版应先统一根 `package.json` 并跑 `version.ps1`，本地单独打包的 `-Version` 不等于正式发版流程。
+- 脚本不改根模板，只在 stage 副本里把清单 `MinVersion` 从 `10.0.17763.0` 提到 `10.0.18362.0`（Windows 10 1903+，因 GPUI exe 静态导入系统 `icuuc.dll`），并做替换结果断言。
+- arm64 编译本机需要已安装 ARM64 C++ 交叉工具链与 `aarch64-pc-windows-msvc` Rust target。`-TargetArch` 与显式非空 `-RustTarget` 会校验匹配（`x64`↔`x86_64-pc-windows-msvc`、`arm64`↔`aarch64-pc-windows-msvc`），段数超出或 triple 不匹配会立即报错；`arm64` 省略 `-RustTarget` 时自动用 `aarch64-pc-windows-msvc`。打包前还会读取 PE `Machine` 字段核验产物架构（`-SkipBuild` 用错旧 exe 也会拦截）。映射表用 UTF-8 无 BOM 写入，支持中文检出路径打包。
 - 打包后文件在 `gpui/msix/out/`，不会触碰 Tauri 版的 `msix/out/`。
-- 注意包身份与商店版一致（`BlazeSnow.WOWS-IME`）。MSIX 安装包内 Windows 会把 `%APPDATA%` 重定向到包私有 `LocalCache` 目录，因此 **MSIX 包之间共享数据库**（与商店版共享），而直接运行的未打包 exe 写真实 `%APPDATA%\com.blazesnow.wowsime`。未签名包本地直接双击安装会被系统拒绝，本地体验用 `cargo build --release` 的原生 exe，商店发布走签名流程。
+- 注意包身份与商店版一致（`BlazeSnow.WOWS-IME`）。数据目录固定取进程环境变量 `%APPDATA%\com.blazesnow.wowsime\settings.db`：在本机（Windows 11 fullTrust MSIX）实测包内 `APPDATA` 未重定向，商店 Tauri MSIX、GPUI MSIX 与未打包便携 exe 共用同一个真实 `settings.db`；不同 Windows 版本若对包进程重定向 `APPDATA` 则由系统行为决定。GPUI 与 Tauri 版共用同一个 Windows 命名互斥量 `com.blazesnow.wowsime-sim`，不能同时运行：重复启动 GPUI 会尝试聚焦已有窗口或弹提示后以退出码 0 退出，同机互斥已防止多开互写数据库。未签名包本地直接双击安装会被系统拒绝，本地体验用 `cargo build --release` 的原生 exe，商店发布走签名流程。
 
-## 绿色单文件分发（小范围测试）
+## 便携单文件 exe（仅本地测试用）
 
-不需要商店身份、不经过 MSIX 时，编译出的单个原生 exe 即可直接分发（自包含、无需 WebView2 Runtime 与外部 DLL），改名叫 `wows-ime.exe` 或直接发送均可：
+正式分发渠道只有 MSIX 商店包；不经过 MSIX 编译出的单个 exe 仅作本地测试用，不作为正式分发产物。它无需 WebView2 Runtime、无需随包附带外部 DLL，但并非完全无依赖：二进制动态依赖系统 ICU `icuuc.dll`（要求 **Windows 10 1903 / build 18362 及以上**）和 VC++ 运行库 `VCRUNTIME140.dll`（以及常规系统 DLL），MSIX 打包脚本已同步把包清单 `MinVersion` 提到 `10.0.18362.0`：
 
 ```powershell
 cargo build --release
@@ -50,7 +44,7 @@ New-Item -ItemType Directory -Force -Path "out" | Out-Null
 Copy-Item "target\release\wows-ime-gpui.exe" "out\wows-ime.exe"
 ```
 
-便携 exe 直接使用真实 `%APPDATA%\com.blazesnow.wowsime\settings.db`，首次运行会自动尝试迁移旧 WinUI 3 MSIX 版的 LocalState 数据。若需邮件/IM 压缩传输，用系统右键「压缩为 ZIP 文件」手动打包即可（24 MB 可压到约 9.4 MB）。
+本地测试用便携 exe 读取进程环境变量下的 `%APPDATA%\com.blazesnow.wowsime\settings.db`（在本机 fullTrust 环境下与 MSIX 共用同一文件，见上文），首次运行会自动尝试迁移旧 WinUI 3 MSIX 版的 LocalState 数据；它同样受 `com.blazesnow.wowsime-sim` 单实例互斥约束，测试前需先退出已运行的 Tauri / GPUI 实例。若需压缩传输测试包，用系统右键「压缩为 ZIP 文件」压缩即可。
 
 ## 编译运行（原生 exe）
 
@@ -60,7 +54,7 @@ cargo test                 # debug 下 96 个测试：后端业务、单实例�
 cargo test --release       # release 下 92 项通过、4 个依赖 debug_bounds 的点击测试因 release 不记录边界而自动 ignore（具体数量以实际 cargo test 输出为准）
 ```
 
-测试小提示：在使用 `#[gpui::test]` 的模块里不要 `use super::*` / `use gpui_kit::*`——它们会把宏名 `test` 带进作用域，让宏内部生成的裸 `#[test]` 解析成宏自身造成无限自递归（本仓库已在 `app.rs` 测试模块里避坑并注释说明）。
+测试小提示：在使用 `#[gpui::test]` 的模块里不要 `use super::*` / `use gpui_kit::*`——它们会把宏名 `test` 带进作用域，让宏内部生成的裸 `#[test]` 解析成宏自身造成无限自递归（本仓库已在 `src/app/tests.rs` 测试模块里避坑并注释说明）。
 
 ## 目录说明
 

@@ -6,9 +6,9 @@
   仓库的 Release 工作流在推送 v* 格式的 tag 时自动打包并创建 Release
   （vX.Y.Z-beta.N 格式的 tag 会标为 Prerelease）。
   执行流程：
-    1. 检查项目版本文件是否符合 package.json（tauri.conf.json / Cargo.toml /
-       Cargo.lock 的 version 必须一致）；检查不通过则拒绝继续，提示先运行
-       version.ps1 同步。
+    1. 检查项目版本文件是否符合 package.json（tauri.conf.json、src-tauri 与
+       gpui/ 下的 Cargo.toml / Cargo.lock 的 version 必须一致）；检查不通过则
+       拒绝继续，提示先运行 version.ps1 同步。
     2. 提示开发者确认已手动修改本次发布版本——本脚本不做任何推断和修改，
        tag 就是 v + package.json 的 version。
     3. 检查本地与远程均不存在该 tag，确认后创建并推送。
@@ -49,6 +49,8 @@ $PackagePath = Join-Path $RepoRoot 'package.json'
 $TauriConfPath = Join-Path $RepoRoot 'src-tauri\tauri.conf.json'
 $CargoTomlPath = Join-Path $RepoRoot 'src-tauri\Cargo.toml'
 $CargoLockPath = Join-Path $RepoRoot 'src-tauri\Cargo.lock'
+$GpuiCargoTomlPath = Join-Path $RepoRoot 'gpui\Cargo.toml'
+$GpuiCargoLockPath = Join-Path $RepoRoot 'gpui\Cargo.lock'
 
 Push-Location $RepoRoot
 try {
@@ -89,6 +91,33 @@ try {
         }
         if ($lockVer -ne $pkg.version) {
             $issues += "Cargo.lock 根包 $rootPackage 的 version $lockVer 与 package.json $($pkg.version) 不一致"
+        }
+
+        # gpui 目录存在 Cargo.toml 时一并校验其 Cargo.toml 与 Cargo.lock 根包版本
+        if (Test-Path -LiteralPath $GpuiCargoTomlPath) {
+            $gpuiToml = [System.IO.File]::ReadAllText($GpuiCargoTomlPath)
+            $gpuiSection = [regex]::Match($gpuiToml, '(?ms)^\[package\]\s*$.*?(?=^\[|\z)').Value
+            $gpuiRootPackage = [regex]::Match($gpuiSection, '(?m)^name\s*=\s*"([^"]+)"').Groups[1].Value
+            $gpuiTomlVer = [regex]::Match($gpuiSection, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+            $gpuiLockVer = ''
+            if ($gpuiRootPackage) {
+                if (-not (Test-Path -LiteralPath $GpuiCargoLockPath)) {
+                    throw "缺少文件：$GpuiCargoLockPath"
+                }
+                $gpuiLock = [System.IO.File]::ReadAllText($GpuiCargoLockPath)
+                $gpuiLockPattern = '(?ms)^\[\[package\]\]\r?\nname = "' + [regex]::Escape($gpuiRootPackage) + '"\r?\nversion = "([^"]+)"'
+                $gpuiLockVer = [regex]::Match($gpuiLock, $gpuiLockPattern).Groups[1].Value
+            }
+            else {
+                $issues += "未在 $GpuiCargoTomlPath 的 [package] 段中找到 name"
+            }
+
+            if ($gpuiTomlVer -ne $pkg.version) {
+                $issues += "gpui/Cargo.toml 的 version $gpuiTomlVer 与 package.json $($pkg.version) 不一致"
+            }
+            if ($gpuiLockVer -ne $pkg.version) {
+                $issues += "gpui/Cargo.lock 根包 $gpuiRootPackage 的 version $gpuiLockVer 与 package.json $($pkg.version) 不一致"
+            }
         }
 
         if ($issues.Count -gt 0) {
