@@ -224,6 +224,7 @@ impl WowsApp {
                 .child(
                     Radio::new(radio_id)
                         .checked(is_selected)
+                        .accessibility_label(option.display_name.clone())
                         .on_change(cx.listener(move |this, _, window, cx| {
                             this.select_game_path(&radio_path, window, cx);
                         })),
@@ -232,13 +233,18 @@ impl WowsApp {
             let text_cell = div()
                 .flex_1()
                 .min_w_0()
+                .overflow_hidden()
                 .flex()
                 .items_center()
                 .gap_3()
                 .child(
                     div()
+                        .flex_shrink_1()
+                        .min_w_0()
+                        .max_w(px(220.))
+                        .overflow_hidden()
+                        .text_ellipsis()
                         .font_weight(FontWeight::MEDIUM)
-                        .flex_shrink_0()
                         .child(option.display_name.clone()),
                 )
                 .child(

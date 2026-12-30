@@ -128,6 +128,8 @@ pub struct WowsApp {
     write_in_flight: bool,
     scan_outcome: Option<(usize, String)>,
     scan_notified: bool,
+    nav_home_focus: FocusHandle,
+    nav_settings_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -184,6 +186,8 @@ impl WowsApp {
             write_in_flight: false,
             scan_outcome: None,
             scan_notified: false,
+            nav_home_focus: cx.focus_handle(),
+            nav_settings_focus: cx.focus_handle(),
             _subscriptions: vec![lang_sub, appearance_sub],
         };
 
@@ -444,7 +448,10 @@ impl Render for WowsApp {
                     )
                     .child(
                         div()
-                            .id("main-scroll")
+                            .id(match self.page {
+                                Page::Home => "home-scroll",
+                                Page::Settings => "settings-scroll",
+                            })
                             .flex_1()
                             .min_w_0()
                             .overflow_y_scroll()
@@ -473,9 +480,19 @@ impl WowsApp {
         } else {
             Page::Settings
         };
+        let focus_handle = if id == "nav-home" {
+            self.nav_home_focus.clone()
+        } else {
+            self.nav_settings_focus.clone()
+        };
         div()
             .id(id)
             .debug_selector(move || id.to_string())
+            .tab_index(0)
+            .track_focus(&focus_handle)
+            .role(gpui_kit::Role::Button)
+            .aria_label(label.clone())
+            .focus(move |style| style.bg(hover_bg))
             .flex()
             .items_center()
             .rounded_lg()
@@ -492,6 +509,14 @@ impl WowsApp {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.page = target_page;
                 cx.notify();
+            }))
+            .on_key_down(cx.listener(move |this, event: &gpui_kit::KeyDownEvent, _, cx| {
+                let key = event.keystroke.key.as_str();
+                if key == "enter" || key == "space" {
+                    this.page = target_page;
+                    cx.notify();
+                    cx.stop_propagation();
+                }
             }))
             .child(Icon::new(icon).size_4())
             .child(label)

@@ -1278,3 +1278,43 @@ fn prepare_and_confirm_write_run_in_background_without_duplicate_runs(cx: &mut T
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
+
+#[gpui::test]
+fn sidebar_nav_is_keyboard_focusable_and_activates_with_enter_and_space(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "nav-kbd");
+
+    // 初始在主页，先聚焦设置导航按 Enter 切到设置页
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| this.nav_settings_focus.focus(window, cx));
+    });
+    draw(vtest);
+    press_key(vtest, "enter");
+    draw(vtest);
+    app.update(vtest, |this, _| {
+        assert_eq!(this.page, Page::Settings, "聚焦设置导航后按 Enter 应进入设置页");
+    });
+
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| this.nav_home_focus.focus(window, cx));
+    });
+    draw(vtest);
+    press_key(vtest, "space");
+    draw(vtest);
+    app.update(vtest, |this, _| {
+        assert_eq!(this.page, Page::Home, "聚焦主页导航后按 Space 应回到主页");
+    });
+
+    #[cfg(debug_assertions)]
+    {
+        click_selector(vtest, "nav-settings");
+        app.update(vtest, |this, _| assert_eq!(this.page, Page::Settings));
+        click_selector(vtest, "nav-home");
+        app.update(vtest, |this, _| assert_eq!(this.page, Page::Home));
+    }
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}

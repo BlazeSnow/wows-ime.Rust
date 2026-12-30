@@ -400,6 +400,7 @@ impl WowsApp {
                         Checkbox::new("ime-select-all")
                             .checked(all_selected)
                             .indeterminate(selected_count > 0 && !all_selected)
+                            .accessibility_label(i18n::t("Ime/SelectAll"))
                             .on_change(cx.listener(|this, checked, _, cx| {
                                 let value = *checked;
                                 for item in &mut this.input_methods {
@@ -437,6 +438,7 @@ impl WowsApp {
                 .child(
                     Checkbox::new(ElementId::Name(format!("ime-check-{index}").into()))
                         .checked(item.is_selected)
+                        .accessibility_label(item.display_name.clone())
                         .on_change(cx.listener(move |this, checked, _, cx| {
                             for item in &mut this.input_methods {
                                 if item.display_name == name_for_checkbox {
@@ -456,6 +458,7 @@ impl WowsApp {
                 .child(checkbox_cell)
                 .child(
                     div()
+                        .min_w_0()
                         .overflow_hidden()
                         .text_ellipsis()
                         .child(item.display_name.clone()),

@@ -342,6 +342,8 @@ impl WowsApp {
             .collect();
 
         let mut table = div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .border_1()
@@ -358,11 +360,12 @@ impl WowsApp {
                 .py_2()
                 .text_color(muted_fg)
                 .text_xs()
-                .child(div().w(px(48.)).child(""))
-                .child(div().flex_1().child(i18n::t("ImeTableHeaderName.Text")))
+                .child(div().w(px(48.)).flex_shrink_0().child(""))
+                .child(div().flex_1().min_w_0().child(i18n::t("ImeTableHeaderName.Text")))
                 .child(
                     div()
                         .w(px(128.))
+                        .flex_shrink_0()
                         .child(i18n::t("ImeTableHeaderCategory.Text")),
                 ),
         );
@@ -378,20 +381,31 @@ impl WowsApp {
                     .child(
                         div()
                             .w(px(48.))
+                            .flex_shrink_0()
                             .text_color(muted_fg)
                             .child((index + 1).to_string()),
                     )
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
                             .font_weight(FontWeight::MEDIUM)
                             .child(item.display_name.clone()),
                     )
-                    .child(div().w(px(128.)).child(Self::category_label(item.category))),
+                    .child(
+                        div()
+                            .w(px(128.))
+                            .flex_shrink_0()
+                            .child(Self::category_label(item.category)),
+                    ),
             );
         }
 
         let body = div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap_3()
@@ -402,6 +416,9 @@ impl WowsApp {
             )
             .child(
                 div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
                     .text_color(muted_fg)
                     .child(self.selected_game_path.clone()),
             )
