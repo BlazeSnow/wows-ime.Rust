@@ -36,7 +36,16 @@ impl WowsApp {
     }
 
     pub(super) fn add_custom_game_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(picked) = rfd::FileDialog::new().pick_folder() else {
+        if <Window as raw_window_handle::HasWindowHandle>::window_handle(window).is_err() {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Error,
+                i18n::t("Status/WindowHandleUnavailable"),
+            );
+            return;
+        }
+        let Some(picked) = rfd::FileDialog::new().set_parent(window).pick_folder() else {
             return;
         };
         let path = picked.to_string_lossy().trim().to_string();
@@ -119,17 +128,31 @@ impl WowsApp {
         if self.selected_game_path.is_empty() {
             return;
         }
-        if open::that(&self.selected_game_path).is_err() {
-            push_toast(
-                window,
-                cx,
-                ToastLevel::Error,
-                i18n::t_args(
-                    "Status/OpenDirectoryFailed",
-                    &[self.selected_game_path.clone()],
-                ),
-            );
-        }
+        let path = self.selected_game_path.clone();
+        let bg_path = path.clone();
+        let weak_this = cx.weak_entity();
+        let handle = window.window_handle();
+
+        cx.spawn(async move |_this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { open::that_detached(bg_path) })
+                .await;
+            let _ = handle.update(cx, move |_, window, app_cx| {
+                let _ = weak_this.update(app_cx, |_, view_cx| {
+                    if result.is_err() {
+                        push_toast(
+                            window,
+                            view_cx,
+                            ToastLevel::Error,
+                            i18n::t_args("Status/OpenDirectoryFailed", &[path]),
+                        );
+                    }
+                    view_cx.notify();
+                });
+            });
+        })
+        .detach();
     }
 
     pub(super) fn confirm_delete_game_path(

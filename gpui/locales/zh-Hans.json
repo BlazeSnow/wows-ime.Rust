@@ -69,6 +69,7 @@
   "Status/WriteCanceled": "已取消写入。",
   "Status/WriteSucceededWithCount": "写入成功，共更新 {0} 个配置文件。游戏更新后需重新写入配置。",
   "Status/WriteFailed": "写入失败：{0}",
+  "Status/WriteTargetNotWritable": "目标文件不可写，请检查目录权限与磁盘状态。",
   "Status/SaveFailed": "保存失败：{0}",
   "Status/OpenProjectWebsiteFailed": "打开软件官网失败。",
   "Status/OpenProjectRepositoryFailed": "打开软件仓库失败。",
@@ -95,5 +96,8 @@
   "Step/Progress": "第 {0} 步，共 {1} 步",
   "Step/Previous": "上一步",
   "Step/Next": "下一步",
-  "Status/InstanceAlreadyRunning": "程序已在运行中。"
+  "Status/InstanceAlreadyRunning": "程序已在运行中。",
+  "Dialog/StartupError/Title": "启动失败",
+  "Status/DbInitFailed": "初始化设置数据库失败：{0}",
+  "Status/WindowOpenFailed": "创建应用窗口失败：{0}"
 }

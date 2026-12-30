@@ -44,7 +44,7 @@ impl WowsApp {
     }
 
     pub(super) fn open_external(&self, url: &str, failure_key: &str, window: &mut Window, cx: &mut App) {
-        if open::that(url).is_err() {
+        if open::that_detached(url).is_err() {
             push_toast(window, cx, ToastLevel::Error, i18n::t(failure_key));
         }
     }

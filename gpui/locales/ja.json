@@ -68,6 +68,7 @@
   "Status/BinVersionDirectoryNotFound": "ゲームディレクトリの bin フォルダ内にバージョン番号のディレクトリが見つかりません。",
   "Status/WriteCanceled": "書き込みをキャンセルしました。",
   "Status/WriteSucceededWithCount": "書き込み成功。{0} 個の設定ファイルを更新しました。ゲーム更新後は再書き込みが必要です。",
+  "Status/WriteTargetNotWritable": "対象ファイルに書き込めません。フォルダーのアクセス権とディスクの状態を確認してください。",
   "Status/WriteFailed": "書き込みに失敗しました：{0}",
   "Status/SaveFailed": "保存に失敗しました：{0}",
   "Status/OpenProjectWebsiteFailed": "ソフトウェア公式サイトを開けませんでした。",
@@ -95,5 +96,8 @@
   "Step/Progress": "{1} ステップ中 {0} ステップ目",
   "Step/Previous": "前へ",
   "Step/Next": "次へ",
-  "Status/InstanceAlreadyRunning": "アプリはすでに実行されています。"
+  "Status/InstanceAlreadyRunning": "アプリはすでに実行されています。",
+  "Dialog/StartupError/Title": "起動エラー",
+  "Status/DbInitFailed": "設定データベースの初期化に失敗しました：{0}",
+  "Status/WindowOpenFailed": "アプリウィンドウの作成に失敗しました：{0}"
 }

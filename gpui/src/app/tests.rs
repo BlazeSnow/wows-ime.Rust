@@ -8,9 +8,10 @@ use std::sync::Mutex;
 // 不用 `use super::*`：避免把根模块里 `gpui_kit::*` 导入的宏 `test` 带进作用域，
 // 否则 `#[gpui::test]` 生成的裸 `#[test]` 会解析成宏自身导致无限自递归。
 use super::{
-    i18n, service, storage, AppState, Entity, ImeCategory, ImeItem, IndexPath, Page, PersistedGamePath,
-    PersistedInputMethod, WowsApp, STEAM_DEFAULT_PATH,
+    describe_app_error, i18n, service, storage, AppState, Entity, ImeCategory, ImeItem, IndexPath,
+    Page, PersistedGamePath, PersistedInputMethod, WowsApp, STEAM_DEFAULT_PATH,
 };
+use crate::error::AppError;
 use crate::models::{InputMethodScanResult, ScannedImeCandidate};
 use gpui::{
     point, px, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext,
@@ -104,6 +105,19 @@ fn run_steps(app: &Entity<WowsApp>, vtest: &mut VisualTestContext) {
     draw(vtest);
 }
 
+/// 有界等待后台任务回到主线程（最多约 6 秒），成功时补一次 draw 刷新 debug_bounds。
+fn wait_for(vtest: &mut VisualTestContext, mut predicate: impl FnMut(&mut VisualTestContext) -> bool) -> bool {
+    for _ in 0..600 {
+        vtest.run_until_parked();
+        if predicate(vtest) {
+            draw(vtest);
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    false
+}
+
 #[gpui::test]
 fn wizard_writes_config_and_adds_custom_ime(cx: &mut TestAppContext) {
     let _lang_guard = i18n::TEST_LANG_LOCK
@@ -142,14 +156,25 @@ fn wizard_writes_config_and_adds_custom_ime(cx: &mut TestAppContext) {
             this.prepare_write(window, cx);
         });
     });
-    vtest.update(|window, cx| {
-        assert!(window.has_active_dialog(cx), "写入前确认对话框应已打开");
-        window.draw(cx).clear(cx);
-    });
+    assert!(
+        wait_for(vtest, |vtest| {
+            let done_prep = app.read_with(vtest, |this, _| !this.prepare_in_flight);
+            done_prep && vtest.update(|window, cx| window.has_active_dialog(cx))
+        }),
+        "后台写入前检查完成后应打开确认对话框且 prepare_in_flight 复位"
+    );
     vtest.update(|window, cx| {
         window.close_dialog(cx);
-        app.update(cx, |this, cx| this.confirm_write(window, cx));
+        app.update(cx, |this, cx| {
+            assert!(this.confirm_write(window, cx));
+        });
     });
+    assert!(
+        wait_for(vtest, |vtest| {
+            app.read_with(vtest, |this, _| !this.write_in_flight)
+        }),
+        "后台写入完成后 write_in_flight 必须复位"
+    );
 
     let xml_path = game_root
         .join("bin")
@@ -440,8 +465,15 @@ fn pointer_clicks_write_config_new_then_overwrite(cx: &mut TestAppContext) {
     app.update(vtest, |this, _| assert_eq!(this.step, 3));
 
     click_selector(vtest, "write-config-btn");
-    vtest.update(|window, cx| assert!(window.has_active_dialog(cx)));
+    assert!(wait_for(vtest, |vtest| {
+        app.read_with(vtest, |this, _| !this.prepare_in_flight)
+            && vtest.update(|window, cx| window.has_active_dialog(cx))
+    }));
     click_selector(vtest, "confirm-write-btn");
+    assert!(wait_for(vtest, |vtest| {
+        app.read_with(vtest, |this, _| !this.write_in_flight)
+            && vtest.update(|window, cx| !window.has_active_dialog(cx))
+    }));
 
     let xml_path = game_root
         .join("bin")
@@ -453,8 +485,15 @@ fn pointer_clicks_write_config_new_then_overwrite(cx: &mut TestAppContext) {
 
     // 已有配置文件时再次点击写入，走覆盖确认弹窗
     click_selector(vtest, "write-config-btn");
-    vtest.update(|window, cx| assert!(window.has_active_dialog(cx)));
+    assert!(wait_for(vtest, |vtest| {
+        app.read_with(vtest, |this, _| !this.prepare_in_flight)
+            && vtest.update(|window, cx| window.has_active_dialog(cx))
+    }));
     click_selector(vtest, "confirm-write-btn");
+    assert!(wait_for(vtest, |vtest| {
+        app.read_with(vtest, |this, _| !this.write_in_flight)
+            && vtest.update(|window, cx| !window.has_active_dialog(cx))
+    }));
     assert!(xml_path.is_file());
 
     let _ = fs::remove_dir_all(&temp_dir);
@@ -1131,5 +1170,111 @@ fn language_db_failure_still_switches_session_language_and_toasts(cx: &mut TestA
     });
 
     i18n::apply_preference("zh-Hans");
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[gpui::test]
+fn describe_app_error_localizes_known_codes_without_raw_code() {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+
+    for mode in ["zh-Hans", "zh-Hant", "ja"] {
+        i18n::apply_preference(mode);
+
+        let no_ime = describe_app_error(&AppError::new("ErrorNoInputMethodSelected"));
+        assert_eq!(no_ime, i18n::t("Status/SelectAtLeastOneIme"), "{mode}");
+        assert!(!no_ime.contains("Error"), "{mode}: {no_ime}");
+
+        let no_bin = describe_app_error(&AppError::with_detail(
+            "ErrorBinVersionDirectoryNotFound",
+            "ignored detail",
+        ));
+        assert_eq!(no_bin, i18n::t("Status/BinVersionDirectoryNotFound"), "{mode}");
+        assert!(!no_bin.contains("Error"), "{mode}: {no_bin}");
+
+        let write_no_detail = describe_app_error(&AppError::new("ErrorWriteConfigFailed"));
+        assert!(!write_no_detail.trim().is_empty());
+        assert!(!write_no_detail.contains("Error"), "{mode}: {write_no_detail}");
+        assert!(!write_no_detail.contains("{0}"), "{mode}: {write_no_detail}");
+
+        let detail = "C:\\Games\\bin\\1\\res_mods\\ime_config.xml: access denied";
+        let write_detail = describe_app_error(&AppError::with_detail(
+            "ErrorWriteConfigFailed",
+            detail,
+        ));
+        assert_eq!(write_detail, detail, "有 detail 时应保留具体路径与系统错误");
+    }
+
+    i18n::apply_preference("zh-Hans");
+}
+
+#[gpui::test]
+fn prepare_and_confirm_write_run_in_background_without_duplicate_runs(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "bg-write");
+
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            assert!(this.add_custom_ime("后台写入测试IME", ImeCategory::ChineseSimplified, window, cx));
+        });
+    });
+
+    let game_root = temp_dir.join("BgGame");
+    fs::create_dir_all(game_root.join("bin").join("23456")).unwrap();
+    fs::write(game_root.join("WorldOfWarships.exe"), b"stub").unwrap();
+    let game_root_str = game_root.to_string_lossy().to_string();
+
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            this.select_game_path(&game_root_str, window, cx);
+            this.prepare_write(window, cx);
+            assert!(this.prepare_in_flight, "prepare_write 应立即置进行中标志");
+            // 进行中的重复 prepare 调用直接返回，不重复跑检查
+            this.prepare_write(window, cx);
+            assert!(this.prepare_in_flight);
+        });
+        assert!(
+            !window.has_active_dialog(cx),
+            "后台检查未回主线程前不应同步弹出确认框"
+        );
+    });
+
+    assert!(wait_for(vtest, |vtest| {
+        app.read_with(vtest, |this, _| !this.prepare_in_flight)
+            && vtest.update(|window, cx| window.has_active_dialog(cx))
+    }));
+
+    vtest.update(|window, cx| {
+        window.close_dialog(cx);
+        app.update(cx, |this, cx| {
+            assert!(this.confirm_write(window, cx), "首次 confirm_write 应启动任务并返回 true");
+            assert!(this.write_in_flight);
+            assert!(!this.confirm_write(window, cx), "写入进行中重复调用应返回 false");
+            // write_in_flight 期间 prepare_write 也不应启动
+            this.prepare_write(window, cx);
+            assert!(!this.prepare_in_flight);
+        });
+    });
+
+    assert!(wait_for(vtest, |vtest| {
+        app.read_with(vtest, |this, _| !this.write_in_flight)
+            && vtest.update(|window, cx| !window.has_active_dialog(cx))
+    }));
+
+    let xml_path = game_root
+        .join("bin")
+        .join("23456")
+        .join("res_mods")
+        .join("ime_config.xml");
+    let xml = fs::read_to_string(&xml_path).expect("后台写入完成后应生成配置文件");
+    assert!(xml.contains("后台写入测试IME"), "{xml}");
+    app.update(vtest, |this, _| {
+        assert_eq!(service::get_selected_game_path(&this.state), game_root_str);
+    });
+
     let _ = fs::remove_dir_all(&temp_dir);
 }

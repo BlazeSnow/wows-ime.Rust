@@ -71,9 +71,10 @@ fn main() {
         Ok(state) => state,
         Err(error) => {
             // release 无控制台，必须用弹窗报错，否则双击后静默退出用户无从得知原因
+            i18n::apply_preference("auto");
             rfd::MessageDialog::new()
-                .set_title("WOWS-IME")
-                .set_description(format!("初始化设置数据库失败：{error}"))
+                .set_title(i18n::t("Dialog/StartupError/Title"))
+                .set_description(i18n::t_args("Status/DbInitFailed", &[error.to_string()]))
                 .set_level(rfd::MessageLevel::Error)
                 .set_buttons(rfd::MessageButtons::Ok)
                 .show();
@@ -105,9 +106,21 @@ fn main() {
                 titlebar.title = Some(native_title.into());
             }
 
-            open_window(options, cx, move |window, cx| {
+            let open_task = open_window(options, cx, move |window, cx| {
                 cx.new(|cx| WowsApp::new(state, window, cx))
+            });
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                if let Err(error) = open_task.await {
+                    i18n::apply_preference("auto");
+                    rfd::MessageDialog::new()
+                        .set_title(i18n::t("Dialog/StartupError/Title"))
+                        .set_description(i18n::t_args("Status/WindowOpenFailed", &[error.to_string()]))
+                        .set_level(rfd::MessageLevel::Error)
+                        .set_buttons(rfd::MessageButtons::Ok)
+                        .show();
+                    cx.update(|cx| cx.quit());
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
         });
 }

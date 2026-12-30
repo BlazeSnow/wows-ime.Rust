@@ -95,7 +95,15 @@ fn push_toast(window: &mut Window, cx: &mut App, level: ToastLevel, message: Str
 }
 
 fn describe_app_error(error: &AppError) -> String {
-    error.detail.clone().unwrap_or_else(|| error.code.clone())
+    match error.code.as_str() {
+        "ErrorNoInputMethodSelected" => i18n::t("Status/SelectAtLeastOneIme"),
+        "ErrorBinVersionDirectoryNotFound" => i18n::t("Status/BinVersionDirectoryNotFound"),
+        "ErrorWriteConfigFailed" => match error.detail.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+            Some(detail) => detail.to_string(),
+            None => i18n::t("Status/WriteTargetNotWritable"),
+        },
+        _ => error.detail.clone().unwrap_or_else(|| error.code.clone()),
+    }
 }
 
 /// 给按钮包一层带 `debug_selector` 的容器：非测试构建下是空操作，测试里可通过
@@ -116,6 +124,8 @@ pub struct WowsApp {
     language_pref: String,
     scan_in_flight: bool,
     advance_after_scan: bool,
+    prepare_in_flight: bool,
+    write_in_flight: bool,
     scan_outcome: Option<(usize, String)>,
     scan_notified: bool,
     _subscriptions: Vec<Subscription>,
@@ -170,6 +180,8 @@ impl WowsApp {
             language_pref,
             scan_in_flight: false,
             advance_after_scan: false,
+            prepare_in_flight: false,
+            write_in_flight: false,
             scan_outcome: None,
             scan_notified: false,
             _subscriptions: vec![lang_sub, appearance_sub],

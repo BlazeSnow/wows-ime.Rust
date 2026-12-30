@@ -42,6 +42,9 @@ impl WowsApp {
     }
 
     pub(super) fn prepare_write(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.prepare_in_flight || self.write_in_flight {
+            return;
+        }
         if self.selected_ime_count() == 0 {
             push_toast(
                 window,
@@ -60,26 +63,68 @@ impl WowsApp {
             );
             return;
         }
-        if !gameconfig::has_game_executable(&self.selected_game_path) {
-            push_toast(
-                window,
-                cx,
-                ToastLevel::Error,
-                i18n::t("Status/GameExeNotFound"),
-            );
-            return;
-        }
-        let targets = gameconfig::resolve_target_config_files(&self.selected_game_path);
-        if targets.is_empty() {
-            push_toast(
-                window,
-                cx,
-                ToastLevel::Error,
-                i18n::t("Status/BinVersionDirectoryNotFound"),
-            );
-            return;
-        }
-        let existing = gameconfig::count_existing_files(&targets);
+
+        self.prepare_in_flight = true;
+        cx.notify();
+        let game_root = self.selected_game_path.clone();
+        let weak_this = cx.weak_entity();
+        let handle = window.window_handle();
+
+        cx.spawn(async move |_this, cx| {
+            let check = cx
+                .background_executor()
+                .spawn(async move {
+                    let has_exe = gameconfig::has_game_executable(&game_root);
+                    let targets = if has_exe {
+                        gameconfig::resolve_target_config_files(&game_root)
+                    } else {
+                        Vec::new()
+                    };
+                    let targets_len = targets.len();
+                    let existing = if has_exe {
+                        gameconfig::count_existing_files(&targets)
+                    } else {
+                        0
+                    };
+                    (has_exe, targets_len, existing)
+                })
+                .await;
+
+            let _ = handle.update(cx, move |_, window, app_cx| {
+                let _ = weak_this.update(app_cx, |this, view_cx| {
+                    this.prepare_in_flight = false;
+                    let (has_exe, targets_len, existing) = check;
+                    if !has_exe {
+                        push_toast(
+                            window,
+                            view_cx,
+                            ToastLevel::Error,
+                            i18n::t("Status/GameExeNotFound"),
+                        );
+                    } else if targets_len == 0 {
+                        push_toast(
+                            window,
+                            view_cx,
+                            ToastLevel::Error,
+                            i18n::t("Status/BinVersionDirectoryNotFound"),
+                        );
+                    } else {
+                        this.open_write_confirm_dialog(window, view_cx, existing, targets_len);
+                    }
+                    view_cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn open_write_confirm_dialog(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        existing: usize,
+        targets_len: usize,
+    ) {
         let overwrite = existing > 0;
         let title = if overwrite {
             i18n::t("Dialog/Overwrite/Title")
@@ -89,7 +134,7 @@ impl WowsApp {
         let content = if overwrite {
             i18n::t_args("Dialog/Overwrite/Content", &[existing.to_string()])
         } else {
-            i18n::t_args("Dialog/AddConfig/Content", &[targets.len().to_string()])
+            i18n::t_args("Dialog/AddConfig/Content", &[targets_len.to_string()])
         };
         let cancel_text = i18n::t("Dialog/Common/Cancel");
         let ok_text = if overwrite {
@@ -103,10 +148,8 @@ impl WowsApp {
         let submit: std::rc::Rc<dyn Fn(&mut Window, &mut App) -> bool> = {
             let weak = weak.clone();
             std::rc::Rc::new(move |window, cx| {
-                weak.update(cx, |this, cx| {
-                    this.confirm_write(window, cx);
-                })
-                .is_ok()
+                weak.update(cx, |this, cx| this.confirm_write(window, cx))
+                    .unwrap_or(false)
             })
         };
 
@@ -154,29 +197,70 @@ impl WowsApp {
         });
     }
 
-    pub(super) fn confirm_write(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let definitions = self.selected_ime_definitions();
-        match service::write_config_files(&self.selected_game_path, &definitions) {
-            Ok(written) => {
-                push_toast(
-                    window,
-                    cx,
-                    ToastLevel::Success,
-                    i18n::t_args("Status/WriteSucceededWithCount", &[written.to_string()]),
-                );
-                let path = self.selected_game_path.clone();
-                self.persist_selected_game_path(&path, window, cx);
-            }
-            Err(error) => {
-                push_toast(
-                    window,
-                    cx,
-                    ToastLevel::Error,
-                    i18n::t_args("Status/WriteFailed", &[describe_app_error(&error)]),
-                );
-            }
+    pub(super) fn confirm_write(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.write_in_flight {
+            return false;
         }
+        if self.selected_ime_count() == 0 {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Warning,
+                i18n::t("Status/SelectAtLeastOneIme"),
+            );
+            return false;
+        }
+        if self.selected_game_path.is_empty() {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Error,
+                i18n::t("Status/GameRootInvalid"),
+            );
+            return false;
+        }
+
+        self.write_in_flight = true;
         cx.notify();
+        let game_root = self.selected_game_path.clone();
+        let bg_root = game_root.clone();
+        let definitions = self.selected_ime_definitions();
+        let weak_this = cx.weak_entity();
+        let handle = window.window_handle();
+
+        cx.spawn(async move |_this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { service::write_config_files(&bg_root, &definitions) })
+                .await;
+            let _ = handle.update(cx, move |_, window, app_cx| {
+                let _ = weak_this.update(app_cx, |this, view_cx| {
+                    this.write_in_flight = false;
+                    match result {
+                        Ok(written) => {
+                            push_toast(
+                                window,
+                                view_cx,
+                                ToastLevel::Success,
+                                i18n::t_args("Status/WriteSucceededWithCount", &[written.to_string()]),
+                            );
+                            this.persist_selected_game_path(&game_root, window, view_cx);
+                        }
+                        Err(error) => {
+                            push_toast(
+                                window,
+                                view_cx,
+                                ToastLevel::Error,
+                                i18n::t_args("Status/WriteFailed", &[describe_app_error(&error)]),
+                            );
+                        }
+                    }
+                    view_cx.notify();
+                });
+            });
+        })
+        .detach();
+        true
     }
 
     pub(super) fn render_step_bar(&self, cx: &mut Context<Self>) -> Div {
@@ -223,6 +307,7 @@ impl WowsApp {
                 "write-config-btn".to_string(),
                 Button::new("write-config")
                     .primary()
+                    .disabled(self.write_in_flight || self.prepare_in_flight)
                     .label(i18n::t("WriteConfigButton.Content"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.prepare_write(window, cx);

@@ -68,6 +68,7 @@
   "Status/BinVersionDirectoryNotFound": "未在遊戲目錄的 bin 下找到數字版本目錄，無法確定寫入位置。",
   "Status/WriteCanceled": "已取消寫入。",
   "Status/WriteSucceededWithCount": "寫入成功，共更新 {0} 個設定檔。遊戲更新後需重新寫入配置。",
+  "Status/WriteTargetNotWritable": "目標檔案不可寫，請檢查資料夾權限與磁碟狀態。",
   "Status/WriteFailed": "寫入失敗：{0}",
   "Status/SaveFailed": "保存失敗：{0}",
   "Status/OpenProjectWebsiteFailed": "開啟軟體官網失敗。",
@@ -95,5 +96,8 @@
   "Step/Progress": "第 {0} 步，共 {1} 步",
   "Step/Previous": "上一步",
   "Step/Next": "下一步",
-  "Status/InstanceAlreadyRunning": "程式已在執行中。"
+  "Status/InstanceAlreadyRunning": "程式已在執行中。",
+  "Dialog/StartupError/Title": "啟動失敗",
+  "Status/DbInitFailed": "初始化設定資料庫失敗：{0}",
+  "Status/WindowOpenFailed": "建立應用程式視窗失敗：{0}"
 }
