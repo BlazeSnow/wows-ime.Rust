@@ -31,9 +31,9 @@
 2. 运行 `version.ps1` 把版本号同步到其余五处（含 `gpui/Cargo.toml` 与 `gpui/Cargo.lock`）。
 3. 更新更新日志（`CHANGELOG.md` 已迁至官网 <https://wows.blazesnow.com/CHANGELOG>，本仓库只留跳转说明）。
 4. 提交改动。
-5. 运行 `tag.ps1`：校验各版本文件与 `package.json` 一致（不一致则拒绝），确认后打 tag 并推送，触发发布工作流。
+5. 运行 `tag.ps1`：校验各版本文件与 `package.json` 一致（不一致则拒绝），确认后打 tag 并推送，触发 GPUI 发布工作流 `.github/workflows/gpui-release.yml`。
 
-tag 格式为 `v` + `version`，三段式自动补 `.0`（如 `v2026.10.20.0`）；含 `-beta` 的 tag 在 GitHub 上标记为 Prerelease。
+tag 格式为 `v` + `version`，三段式自动补 `.0`（如 `v2026.10.20.0`）。GPUI 发布工作流只接受数字四段 MSIX 版本（三段数字 tag 会自动补 `.0`），并校验 tag 版本与 `gpui/Cargo.toml` 一致；`-beta.N` tag 不会产出商店 MSIX（商店包版本必须数字四段）。
 
 ## 分发方式
 
@@ -48,7 +48,8 @@ tag 格式为 `v` + `version`，三段式自动补 `.0`（如 `v2026.10.20.0`）
 | `msix/AppxManifest.template.xml` | 清单模板，`@VERSION@` 与 `@ARCH@` 由脚本替换 |
 | `msix/assets/` | 商店图标资源（含 `scale` / `targetsize` / `altform-unplated` 全部变体与裸文件名副本） |
 | `scripts/make-msix.ps1` | 逐架构 `makeappx pack` → `makeappx bundle` |
-| `.github/workflows/release.yml` | 推送 `v*` tag 时构建 x64 + arm64 并发布 bundle |
+| `.github/workflows/gpui-release.yml` | 当前启用：推送 `v*` tag 时校验文案、跑 GPUI release 测试、构建 x64 + arm64 GPUI bundle 并发布 GitHub Release |
+| `.github/workflows/release.yml` | Tauri 旧发布流：已暂时禁用 `v*` 自动触发，仅保留 `workflow_dispatch` 手动回退（手动跑前注意它仍走 `scripts/make-msix.ps1` 与 `src-tauri`） |
 
 打包脚本默认从 `package.json` 取版本号并补足四段式（`2026.10.20` → `2026.10.20.0`），也可用 `-Version` 显式指定。
 

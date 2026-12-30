@@ -1,0 +1,75 @@
+name: Release (GPUI)
+
+on:
+  push:
+    tags:
+    - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        lfs: true
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 26
+
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: gpui
+
+    - name: locales check
+      run: node tools/check-locales.mjs
+
+    - name: GPUI release tests
+      working-directory: gpui
+      run: cargo test --release
+
+    - name: Get version
+      id: version
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $version = $env:GITHUB_REF_NAME -replace '^v', ''
+        if ($version -match '^\d+\.\d+\.\d+$') {
+          $version = "$version.0"
+        }
+        if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+          throw "GPUI 商店包 tag 必须对应数字版本 vX.Y.Z 或 vX.Y.Z.W（MSIX 不支持 beta 后缀）: $env:GITHUB_REF_NAME"
+        }
+
+        $cargoToml = [System.IO.File]::ReadAllText('gpui/Cargo.toml')
+        $section = [regex]::Match($cargoToml, '(?ms)^\[package\]\s*$.*?(?=^\[|\z)').Value
+        $cargoVersion = [regex]::Match($section, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+        if ($cargoVersion -match '^\d+\.\d+\.\d+$') {
+          $expected = "$cargoVersion.0"
+        } else {
+          $expected = $cargoVersion
+        }
+        if ($version -ne $expected) {
+          throw "tag 版本 $version 与 gpui/Cargo.toml ($cargoVersion) 不一致；请先修改 package.json 并运行 version.ps1 同步"
+        }
+
+        "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBom
+
+    - name: build and pack x64 + arm64 msixbundle
+      shell: pwsh
+      run: >
+        pwsh -NoProfile -ExecutionPolicy Bypass -File gpui/make-msix.ps1 -Version '${{ steps.version.outputs.version }}' -TargetArch x64,arm64 -RustTarget x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+
+    - uses: ncipollo/release-action@v1
+      with:
+        artifacts: gpui/msix/out/wows-ime-gpui_*.msixbundle
+        generateReleaseNotes: true
+        allowUpdates: true

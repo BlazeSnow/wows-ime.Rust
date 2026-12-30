@@ -1,9 +1,14 @@
-name: Release
+# 暂时禁用 Tauri 的 tag 自动发布（改由 gpui-release.yml 接管 v* tag）；保留手动触发以便回退。
+# 恢复自动发布时把 on 改回 push.tags: ["v*"]，并停用 gpui-release.yml 避免重复打 tag 发布。
+name: Release (Tauri, manual only)
 
 on:
-  push:
-    tags:
-    - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 手动打包的四段版本号（x.y.z.w，如 2026.12.22.0）
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -50,8 +55,10 @@ jobs:
     - name: Get version
       id: version
       shell: pwsh
+      env:
+        DISPATCH_VERSION: ${{ github.event.inputs.version }}
       run: |
-        $version = $env:GITHUB_REF_NAME -replace '^v', ''
+        $version = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { $env:GITHUB_REF_NAME -replace '^v', '' }
         if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
           throw "tag 必须为 vX.Y.Z.W 四段格式: $env:GITHUB_REF_NAME"
         }
