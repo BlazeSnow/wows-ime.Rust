@@ -8,7 +8,7 @@
 //! 迁移来源有两个：旧 WinUI 3 版的 LocalState `settings.db`（v2026.6.5 起）
 //! 与更早的 LocalState `config.json`。
 //!
-//! 持久化异常一律静默吞掉，不影响主流程（与原版行为一致）。
+//! 读取与旧版迁移失败尽量回退默认值；UI 增量写库失败向上返回错误，由调用方提示且不改内存。
 
 use std::path::{Path, PathBuf};
 
@@ -41,11 +41,17 @@ pub const CURRENT_SCHEMA_VERSION: &str = "1";
 /// 旧版数据迁移完成标记（详见 `migrate_legacy_config_json`）。
 pub const SETTING_LEGACY_MIGRATED: &str = "Settings.LegacyMigrated";
 
-/// 打开设置库；文件不存在时创建。
+/// 打开设置库；文件不存在时创建。设置 5 秒 busy_timeout 降低多进程争用冲突。
 pub fn open(db_path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(db_path)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
     initialize(&conn)?;
     Ok(conn)
+}
+
+/// 数据库互斥锁中毒时的可读 rusqlite 错误。
+pub fn lock_poisoned_error() -> rusqlite::Error {
+    rusqlite::Error::InvalidPath("db lock poisoned".into())
 }
 
 /// 建表（幂等），并修复早期版本遗留的表结构。
@@ -193,6 +199,7 @@ pub fn load_custom_game_paths(conn: &Connection) -> Vec<PersistedGamePath> {
 }
 
 /// 全量同步自定义游戏路径（upsert + 删除缺失行）。
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn save_custom_game_paths(
     conn: &Connection,
     paths: &[PersistedGamePath],
@@ -212,7 +219,85 @@ pub fn save_custom_game_paths(
     transaction.commit()
 }
 
+/// 单条 upsert 自定义游戏路径（只写指定主键行，不动其它行）。
+pub fn upsert_custom_game_path(
+    conn: &Connection,
+    path: &PersistedGamePath,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO custom_game_paths (display_name, path, created_at, updated_at)
+         VALUES (?1, ?2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+         ON CONFLICT(path) DO UPDATE SET
+             display_name = excluded.display_name,
+             updated_at = CURRENT_TIMESTAMP;",
+        params![path.display_name, path.path],
+    )?;
+    Ok(())
+}
+
+/// 单条删除自定义游戏路径（只按主键删除指定行）。
+pub fn delete_custom_game_path(conn: &Connection, path: &str) -> rusqlite::Result<usize> {
+    conn.execute(
+        "DELETE FROM custom_game_paths WHERE path = ?1",
+        params![path],
+    )
+}
+
+/// 单事务新增自定义路径并写入选中路径；任一步失败整体回滚。
+pub fn upsert_custom_game_path_and_select(
+    conn: &Connection,
+    path: &PersistedGamePath,
+) -> rusqlite::Result<()> {
+    let transaction = conn.unchecked_transaction()?;
+    upsert_custom_game_path(&transaction, path)?;
+    set_setting(&transaction, SETTING_SELECTED_GAME_PATH, &path.path)?;
+    transaction.commit()
+}
+
+/// 单事务删除自定义路径，并在 DB 当前选中路径等于被删路径时改为回退路径；不碰未匹配行。
+pub fn delete_custom_game_path_and_fix_selection(
+    conn: &Connection,
+    path: &str,
+    fallback_path: &str,
+) -> rusqlite::Result<()> {
+    let transaction = conn.unchecked_transaction()?;
+    delete_custom_game_path(&transaction, path)?;
+    transaction.execute(
+        "UPDATE settings SET value = ?1 WHERE key = ?2 AND value = ?3",
+        params![fallback_path, SETTING_SELECTED_GAME_PATH, path],
+    )?;
+    transaction.commit()
+}
+
+/// 单条 upsert 自定义输入法（只写指定 `display_name` 行，不动其它行）。
+pub fn upsert_custom_input_method(
+    conn: &Connection,
+    method: &PersistedInputMethod,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO custom_input_methods (display_name, category, created_at, updated_at)
+         VALUES (?1, ?2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+         ON CONFLICT(display_name) DO UPDATE SET
+             category = excluded.category,
+             updated_at = CURRENT_TIMESTAMP;",
+        params![method.display_name, method.category],
+    )?;
+    Ok(())
+}
+
+/// 单条删除自定义输入法（按主键 `display_name` 删除），返回受影响行数。
+pub fn delete_custom_input_method(
+    conn: &Connection,
+    display_name: &str,
+) -> rusqlite::Result<usize> {
+    conn.execute(
+        "DELETE FROM custom_input_methods WHERE display_name = ?1",
+        params![display_name],
+    )
+}
+
 /// 全量同步自定义输入法（upsert + 删除缺失行）。
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn save_custom_input_methods(
     conn: &Connection,
     methods: &[PersistedInputMethod],
@@ -258,11 +343,13 @@ pub fn load_custom_input_methods(conn: &Connection) -> Vec<PersistedInputMethod>
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn paths_of(paths: &[PersistedGamePath]) -> Vec<String> {
     paths.iter().map(|path| path.path.clone()).collect()
 }
 
 /// 删除不在保留集合中的行（表名与列名由调用方固定传入，不来自外部输入）。
+#[cfg_attr(not(test), allow(dead_code))]
 fn delete_missing_rows(
     transaction: &rusqlite::Transaction<'_>,
     table_name: &str,

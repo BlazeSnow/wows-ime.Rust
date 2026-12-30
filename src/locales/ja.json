@@ -94,5 +94,6 @@
   "Settings/Restart/Close": "後で",
   "Step/Progress": "{1} ステップ中 {0} ステップ目",
   "Step/Previous": "前へ",
-  "Step/Next": "次へ"
+  "Step/Next": "次へ",
+  "Status/InstanceAlreadyRunning": "アプリはすでに実行されています。"
 }

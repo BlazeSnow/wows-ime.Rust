@@ -9,7 +9,14 @@ impl WowsApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let _ = service::set_language_preference(&self.state, mode);
+        if let Err(error) = service::set_language_preference(&self.state, mode) {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Error,
+                i18n::t_args("Status/SaveFailed", &[error.to_string()]),
+            );
+        }
         self.language_pref = language::normalize_mode(mode).to_string();
         i18n::apply_preference(&self.language_pref);
         window.set_window_title(&i18n::t("AppDisplayName"));

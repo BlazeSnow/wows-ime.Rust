@@ -5,9 +5,9 @@
 ## 与 Tauri 版的关系
 
 - 业务层模块（`gameconfig`、`scanner`、`storage`、`models`、`language`、`error`、`state`）直接从 `src-tauri/src` 移植，连同单元测试一起保留，生成的 `ime_config.xml` 与 WinUI 3 / Tauri 版完全一致（UTF-8 无 BOM、分组顺序简→日→繁）。
-- **共用同一个数据库**：数据目录沿用 Tauri 版的 `%APPDATA%\com.blazesnow.wowsime\settings.db`，所以从 Tauri 版切换到 GPUI 版会自动沿用已选路径、自定义游戏路径、自定义输入法和语言偏好；旧 WinUI 3 版数据迁移逻辑同样保留。
+- **共用同一个数据库**：数据目录沿用 Tauri 版的 `%APPDATA%\com.blazesnow.wowsime\settings.db`，所以从 Tauri 版切换到 GPUI 版会自动沿用已选路径、自定义游戏路径、自定义输入法和语言偏好；旧 WinUI 3 版数据迁移逻辑同样保留。自定义路径与自定义输入法的增删/分类修改改为按主键增量写库（多步写入走单事务），先落库成功再更新内存，不再全量快照覆盖其它行。两版还共用同一个单实例命名互斥量（`com.blazesnow.wowsime-sim`），防止双开或两版同时运行互写数据库。
 - 界面结构对齐原版本：左侧「主页 / 设置」导航（切页保留向导状态），主页三步向导、toast 通知、覆盖/新增确认弹窗、自定义路径与自定义输入法增删、设置页语言切换（立即生效）与官网/仓库/版本卡片。
-- 多语言复用 `src/locales/*.json`（复制到本目录 `locales/`，根目录文案变动时需同步复制过来；单测校验 96 键完整），用 Rust 端查找器支持扁平键与 `{0}` 占位符；同时调用 `gpui-kit` 的 `set_locale` 让组件内置文案跟随语言。
+- 多语言复用 `src/locales/*.json`（复制到本目录 `locales/`，根目录文案变动时需同步复制过来；单测校验 97 键完整且两份文件内容一致），用 Rust 端查找器支持扁平键与 `{0}` 占位符；同时调用 `gpui-kit` 的 `set_locale` 让组件内置文案跟随语言。
 - 窗口图标通过 `build.rs` + `winresource` 嵌入 exe；PerMonitorV2 DPI 感知与应用清单由 GPUI 平台层自带（不要再重复嵌清单，否则链接报 CVT1100 资源重复）。
 
 ## 构建与运行
@@ -56,8 +56,8 @@ Copy-Item "target\release\wows-ime-gpui.exe" "out\wows-ime.exe"
 
 ```powershell
 cargo run --release        # 编译并启动（首次编译 gpui 约需几分钟）
-cargo test                 # 81 个测试：后端业务、本地化键集/占位符一致性、写入校验、持久化往返，以及 5 个 GPUI 无头 UI 测试（含 simulate_click / simulate_input 真实鼠标键盘事件驱动向导、整行勾选、弹窗输入确认/取消与覆盖写入）
-cargo test --release       # release 下同样 81 项（其中 3 个依赖 debug_bounds 的点击测试因 release 不记录边界而自动 ignore）
+cargo test                 # debug 下 91 个测试：后端业务、单实例互斥、本地化键集/占位符一致性、增量持久化、写入校验及 GPUI 无头 UI 测试（含 simulate_click / simulate_input / Enter / Esc）
+cargo test --release       # release 下 87 项通过、4 个依赖 debug_bounds 的点击测试因 release 不记录边界而自动 ignore（具体数量以实际 cargo test 输出为准）
 ```
 
 测试小提示：在使用 `#[gpui::test]` 的模块里不要 `use super::*` / `use gpui_kit::*`——它们会把宏名 `test` 带进作用域，让宏内部生成的裸 `#[test]` 解析成宏自身造成无限自递归（本仓库已在 `app.rs` 测试模块里避坑并注释说明）。
@@ -65,7 +65,7 @@ cargo test --release       # release 下同样 81 项（其中 3 个依赖 debug
 ## 目录说明
 
 - `Cargo.toml`：独立包（`wows-ime-gpui`）与独立 `[workspace]`，不参与 `src-tauri` 构建；`panic = "unwind"` 与 Tauri 版一样必须保留。
-- `src/main.rs`：初始化数据库/语言/主题并打开窗口（默认 1000×720，最小 860×600）。
+- `src/main.rs` / `src/single_instance.rs`：先获取共享命名互斥量（已有实例则尝试激活已有窗口或提示后退出），再初始化数据库/语言/主题并打开窗口（默认 1000×720，最小 860×600）。
 - `src/app.rs`：`WowsApp` 数据结构、构造、通用小工具与主框架渲染；细分逻辑在 `src/app/` 下：`game_path.rs`（第 1 步）、`input_method.rs`（第 2 步与扫描）、`steps.rs`（步骤条与第 3 步写入）、`dialogs.rs`（弹窗）、`settings.rs`（设置页与语言切换）、`tests.rs`（无头 UI 测试）。
 - `src/i18n.rs`：三语 JSON 查找、`auto` 系统语言探测、扫描警告格式化。
 - `src/service.rs`：数据目录、库初始化与迁移、语言偏好读写、配置写入校验顺序。

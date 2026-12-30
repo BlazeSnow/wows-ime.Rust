@@ -171,43 +171,44 @@ impl WowsApp {
         category: ImeCategory,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
+        let Some(existing) = self
+            .input_methods
+            .iter()
+            .find(|item| item.display_name == name)
+        else {
+            self.ensure_category_selects(window, cx);
+            return false;
+        };
+        if existing.is_custom {
+            let persisted = PersistedInputMethod {
+                display_name: name.to_string(),
+                category: category.as_str().to_string(),
+            };
+            let result = self
+                .state
+                .db
+                .lock()
+                .map_err(|_| storage::lock_poisoned_error())
+                .and_then(|conn| storage::upsert_custom_input_method(&conn, &persisted));
+            if let Err(error) = result {
+                push_toast(
+                    window,
+                    cx,
+                    ToastLevel::Error,
+                    i18n::t_args("Status/SaveFailed", &[error.to_string()]),
+                );
+                self.ensure_category_selects(window, cx);
+                return false;
+            }
+        }
         for item in &mut self.input_methods {
             if item.display_name == name {
                 item.category = category;
             }
         }
-        self.persist_custom_input_methods(window, cx);
         cx.notify();
-    }
-
-    pub(super) fn persist_custom_input_methods(&self, window: &mut Window, cx: &mut App) {
-        let custom: Vec<PersistedInputMethod> = self
-            .input_methods
-            .iter()
-            .filter(|item| item.is_custom)
-            .map(|item| PersistedInputMethod {
-                display_name: item.display_name.clone(),
-                category: item.category.as_str().to_string(),
-            })
-            .collect();
-        let result = self
-            .state
-            .db
-            .lock()
-            .map_err(|_| "lock".to_string())
-            .and_then(|conn| {
-                storage::save_custom_input_methods(&conn, &custom)
-                    .map_err(|error| error.to_string())
-            });
-        if let Err(error) = result {
-            push_toast(
-                window,
-                cx,
-                ToastLevel::Error,
-                i18n::t_args("Status/SaveFailed", &[error]),
-            );
-        }
+        true
     }
 
     pub(super) fn add_custom_ime(
@@ -241,6 +242,26 @@ impl WowsApp {
             return false;
         }
 
+        let persisted = PersistedInputMethod {
+            display_name: name.to_string(),
+            category: category.as_str().to_string(),
+        };
+        let result = self
+            .state
+            .db
+            .lock()
+            .map_err(|_| storage::lock_poisoned_error())
+            .and_then(|conn| storage::upsert_custom_input_method(&conn, &persisted));
+        if let Err(error) = result {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Error,
+                i18n::t_args("Status/SaveFailed", &[error.to_string()]),
+            );
+            return false;
+        }
+
         self.input_methods.push(ImeItem {
             display_name: name.to_string(),
             category,
@@ -248,7 +269,6 @@ impl WowsApp {
             is_selected: true,
         });
         self.ensure_category_selects(window, cx);
-        self.persist_custom_input_methods(window, cx);
         push_toast(
             window,
             cx,
@@ -265,22 +285,40 @@ impl WowsApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let before = self.input_methods.len();
-        self.input_methods
-            .retain(|item| !(item.is_custom && item.display_name == name));
-        let removed = self.input_methods.len() != before;
-        if removed {
-            self.category_selects.remove(name);
-            self.persist_custom_input_methods(window, cx);
+        if !self
+            .input_methods
+            .iter()
+            .any(|item| item.is_custom && item.display_name == name)
+        {
+            return false;
+        }
+        let result = self
+            .state
+            .db
+            .lock()
+            .map_err(|_| storage::lock_poisoned_error())
+            .and_then(|conn| storage::delete_custom_input_method(&conn, name).map(|_| ()));
+        if let Err(error) = result {
             push_toast(
                 window,
                 cx,
-                ToastLevel::Success,
-                i18n::t("Status/CustomImeDeleted"),
+                ToastLevel::Error,
+                i18n::t_args("Status/SaveFailed", &[error.to_string()]),
             );
-            cx.notify();
+            return false;
         }
-        removed
+
+        self.input_methods
+            .retain(|item| !(item.is_custom && item.display_name == name));
+        self.category_selects.remove(name);
+        push_toast(
+            window,
+            cx,
+            ToastLevel::Success,
+            i18n::t("Status/CustomImeDeleted"),
+        );
+        cx.notify();
+        true
     }
 
     pub(super) fn report_scan_outcome_now(&self, window: &mut Window, cx: &mut App) {

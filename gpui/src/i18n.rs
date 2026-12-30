@@ -103,6 +103,24 @@ pub fn t_args(key: &str, args: &[String]) -> String {
     substitute(&t(key), args)
 }
 
+/// 返回某键在全部三语中的翻译（去重），不依赖当前语言；供跨实例按标题查找窗口等场景使用。
+pub fn all_translations(key: &str) -> Vec<String> {
+    let tables = tables();
+    let mut out: Vec<String> = Vec::new();
+    for code in [
+        language::CHINESE_SIMPLIFIED,
+        language::CHINESE_TRADITIONAL,
+        language::JAPANESE,
+    ] {
+        if let Some(value) = tables.get(code).and_then(|t| lookup(t, key)) {
+            if !out.iter().any(|existing| existing == value) {
+                out.push(value.to_string());
+            }
+        }
+    }
+    out
+}
+
 /// 扫描警告码格式化：本地化键存在时返回翻译，否则回退原始警告码（与前端 `formatWarning` 一致）。
 pub fn format_warning(code: &str, args: &[String]) -> String {
     let tables = tables();
@@ -127,11 +145,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn three_locales_load_and_have_all_96_keys() {
+    fn three_locales_load_and_have_all_97_keys() {
         let tables = tables();
         for code in ["zh-Hans", "zh-Hant", "ja"] {
-            assert_eq!(tables[code].len(), 96, "{code} key count");
+            assert_eq!(tables[code].len(), 97, "{code} key count");
+            assert!(tables[code].contains_key("Status/InstanceAlreadyRunning"));
         }
+        assert_eq!(all_translations("AppDisplayName").len(), 3);
+        assert_eq!(
+            all_translations("Status/InstanceAlreadyRunning").len(),
+            3
+        );
+    }
+
+    #[test]
+    fn gpui_locales_match_root_locales_exactly() {
+        assert_eq!(
+            include_str!("../locales/zh-Hans.json"),
+            include_str!("../../src/locales/zh-Hans.json")
+        );
+        assert_eq!(
+            include_str!("../locales/zh-Hant.json"),
+            include_str!("../../src/locales/zh-Hant.json")
+        );
+        assert_eq!(
+            include_str!("../locales/ja.json"),
+            include_str!("../../src/locales/ja.json")
+        );
     }
 
     #[test]
@@ -200,7 +240,7 @@ mod completeness_tests {
     fn all_languages_share_identical_key_sets_and_placeholders() {
         let tables = tables();
         let base = &tables[language::CHINESE_SIMPLIFIED];
-        assert_eq!(base.len(), 96);
+        assert_eq!(base.len(), 97);
         for code in [language::CHINESE_TRADITIONAL, language::JAPANESE] {
             let other = &tables[code];
             assert_eq!(other.len(), base.len(), "{code} 键数量不一致");

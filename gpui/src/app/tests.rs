@@ -8,7 +8,7 @@ use std::sync::Mutex;
 // 不用 `use super::*`：避免把根模块里 `gpui_kit::*` 导入的宏 `test` 带进作用域，
 // 否则 `#[gpui::test]` 生成的裸 `#[test]` 会解析成宏自身导致无限自递归。
 use super::{
-    i18n, service, storage, AppState, Entity, ImeCategory, ImeItem, Page, PersistedGamePath,
+    i18n, service, storage, AppState, Entity, ImeCategory, ImeItem, IndexPath, Page, PersistedGamePath,
     PersistedInputMethod, WowsApp, STEAM_DEFAULT_PATH,
 };
 use crate::models::{InputMethodScanResult, ScannedImeCandidate};
@@ -868,5 +868,268 @@ fn go_next_waits_for_inflight_scan_and_startup_shows_saved_custom_ims(cx: &mut T
         });
     });
 
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[gpui::test]
+fn game_path_db_failures_keep_memory_unchanged_and_roll_back_tx(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "dbfail-path");
+
+    // 删除 settings 表：选中写库、新增路径事务、删除路径事务均应失败并回滚
+    app.update(vtest, |this, _| {
+        this.state
+            .db
+            .lock()
+            .unwrap()
+            .execute_batch("DROP TABLE settings")
+            .unwrap();
+    });
+
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            assert!(!this.persist_selected_game_path(STEAM_DEFAULT_PATH, window, cx));
+            this.select_game_path(STEAM_DEFAULT_PATH, window, cx);
+            assert_eq!(this.selected_game_path, r"D:\CustomWoWS");
+
+            assert!(!this.add_custom_game_path_at(r"E:\ShouldRollback", window, cx));
+            assert!(!this.game_paths.iter().any(|p| p.path == r"E:\ShouldRollback"));
+            assert_eq!(this.selected_game_path, r"D:\CustomWoWS");
+
+            assert!(!this.confirm_delete_game_path(r"D:\CustomWoWS", window, cx));
+            assert!(this.game_paths.iter().any(|p| p.path == r"D:\CustomWoWS"));
+            assert_eq!(this.selected_game_path, r"D:\CustomWoWS");
+        });
+    });
+
+    // 内存不变之外，custom_game_paths 表未整体损坏，可验证事务回滚未残留部分写入
+    app.update(vtest, |this, _| {
+        let conn = this.state.db.lock().unwrap();
+        let rows = storage::load_custom_game_paths(&conn);
+        assert!(rows.iter().any(|p| p.path == r"D:\CustomWoWS"));
+        assert!(!rows.iter().any(|p| p.path == r"E:\ShouldRollback"));
+        drop(conn);
+
+        // 再删 custom_game_paths 表：直接写该表的失败同样不改内存
+        this.state
+            .db
+            .lock()
+            .unwrap()
+            .execute_batch("DROP TABLE custom_game_paths")
+            .unwrap();
+    });
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            assert!(!this.add_custom_game_path_at(r"E:\AnotherNew", window, cx));
+            assert!(!this.confirm_delete_game_path(r"D:\CustomWoWS", window, cx));
+            assert!(this.game_paths.iter().any(|p| p.path == r"D:\CustomWoWS"));
+            assert_eq!(this.selected_game_path, r"D:\CustomWoWS");
+        });
+    });
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[gpui::test]
+fn ime_db_failures_keep_memory_unchanged_and_recover_cleanly(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "dbfail-ime");
+
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            assert!(this.add_custom_ime("第二自定义IME", ImeCategory::ChineseTraditional, window, cx));
+        });
+    });
+
+    // 用触发器制造 upsert/delete 失败，但保留原有 DB 行，便于核对失败时 DB 也未被部分修改
+    app.update(vtest, |this, _| {
+        this.state
+            .db
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER fail_cim_ins BEFORE INSERT ON custom_input_methods
+                 BEGIN SELECT RAISE(ABORT, 'forced ime write failure'); END;
+                 CREATE TRIGGER fail_cim_upd BEFORE UPDATE ON custom_input_methods
+                 BEGIN SELECT RAISE(ABORT, 'forced ime write failure'); END;
+                 CREATE TRIGGER fail_cim_del BEFORE DELETE ON custom_input_methods
+                 BEGIN SELECT RAISE(ABORT, 'forced ime write failure'); END;",
+            )
+            .unwrap();
+    });
+
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            assert!(!this.add_custom_ime("写库失败新增IME", ImeCategory::Japanese, window, cx));
+            assert!(!this.input_methods.iter().any(|i| i.display_name == "写库失败新增IME"));
+
+            // 先把下拉框拨到其它索引，模拟用户点选后写库失败，应回滚 SelectState 显示
+            let select = this.category_selects.get("SavedCustomIme").unwrap().clone();
+            select.update(cx, |state, cx| {
+                state.set_selected_index(Some(IndexPath::new(0)), window, cx);
+            });
+            assert!(!this.change_category("SavedCustomIme", ImeCategory::ChineseSimplified, window, cx));
+            let saved = this
+                .input_methods
+                .iter()
+                .find(|i| i.display_name == "SavedCustomIme")
+                .unwrap();
+            assert_eq!(saved.category, ImeCategory::Japanese);
+            let select = select.read(cx);
+            assert_eq!(select.selected_index(cx).map(|p| p.row), Some(2));
+            assert_eq!(
+                select.selected_value(),
+                Some(&WowsApp::category_items()[2])
+            );
+
+            assert!(!this.confirm_delete_ime("SavedCustomIme", window, cx));
+            assert!(this.input_methods.iter().any(|i| i.display_name == "SavedCustomIme"));
+
+            // 系统输入法分类仅会话内修改：即使自定义表写库失败也不受影响
+            if let Some(sys_name) = this
+                .input_methods
+                .iter()
+                .find(|i| !i.is_custom)
+                .map(|i| i.display_name.clone())
+            {
+                assert!(this.change_category(&sys_name, ImeCategory::Japanese, window, cx));
+                assert_eq!(
+                    this.input_methods.iter().find(|i| i.display_name == sys_name).unwrap().category,
+                    ImeCategory::Japanese
+                );
+            }
+        });
+    });
+
+    // 失败期间 DB 原有行未被误删或误改；去掉触发器后写库恢复，内存与 DB 同步一致
+    app.update(vtest, |this, _| {
+        let conn = this.state.db.lock().unwrap();
+        let saved: Vec<PersistedInputMethod> = storage::load_custom_input_methods(&conn);
+        let saved_ime = saved
+            .iter()
+            .find(|i| i.display_name == "SavedCustomIme")
+            .expect("失败的删除不应删掉 DB 中的 SavedCustomIme");
+        assert_eq!(saved_ime.category, "Japanese");
+        assert!(!saved.iter().any(|i| i.display_name == "写库失败新增IME"));
+
+        conn.execute_batch("DROP TRIGGER fail_cim_ins; DROP TRIGGER fail_cim_upd; DROP TRIGGER fail_cim_del;")
+            .unwrap();
+    });
+
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            assert!(this.change_category("SavedCustomIme", ImeCategory::ChineseSimplified, window, cx));
+            assert!(this.confirm_delete_ime("第二自定义IME", window, cx));
+            assert!(this.add_custom_ime("恢复后新增IME", ImeCategory::Japanese, window, cx));
+
+            let conn = this.state.db.lock().unwrap();
+            let saved = storage::load_custom_input_methods(&conn);
+            assert!(saved.iter().any(|i| i.display_name == "SavedCustomIme" && i.category == "ChineseSimplified"));
+            assert!(!saved.iter().any(|i| i.display_name == "第二自定义IME"));
+            assert!(saved.iter().any(|i| i.display_name == "恢复后新增IME" && i.category == "Japanese"));
+        });
+    });
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[gpui::test]
+fn incremental_writes_preserve_external_rows_and_sync_selection(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "incr-external");
+
+    // 模拟另一个进程/外部连接直接向同一库写入内存列表之外的行
+    let other = storage::open(&temp_dir.join("settings.db")).unwrap();
+    storage::upsert_custom_game_path(
+        &other,
+        &PersistedGamePath {
+            display_name: "ExternalPath".into(),
+            path: r"D:\ExternalOnlyPath".into(),
+        },
+    )
+    .unwrap();
+    storage::upsert_custom_input_method(
+        &other,
+        &PersistedInputMethod {
+            display_name: "ExternalOnlyIme".into(),
+            category: "Japanese".into(),
+        },
+    )
+    .unwrap();
+
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            assert!(this.add_custom_game_path_at(r"D:\AppAddedPath", window, cx));
+            assert_eq!(this.selected_game_path, r"D:\AppAddedPath");
+            this.select_game_path(STEAM_DEFAULT_PATH, window, cx);
+            assert_eq!(this.selected_game_path, STEAM_DEFAULT_PATH);
+            // 已有路径分支切回选中项，且 DB 不产生重复行
+            assert!(this.add_custom_game_path_at(r"D:\CustomWoWS", window, cx));
+            assert_eq!(this.selected_game_path, r"D:\CustomWoWS");
+
+            // 删除当前选中的自定义路径：DB 的 Game.SelectedPath 在同一事务内改为回退路径
+            assert!(this.confirm_delete_game_path(r"D:\CustomWoWS", window, cx));
+            assert_eq!(this.selected_game_path, STEAM_DEFAULT_PATH);
+
+            assert!(this.change_category("SavedCustomIme", ImeCategory::ChineseTraditional, window, cx));
+            assert!(this.add_custom_ime("AppTransientIme", ImeCategory::Japanese, window, cx));
+            assert!(this.confirm_delete_ime("AppTransientIme", window, cx));
+        });
+    });
+
+    let paths = storage::load_custom_game_paths(&other);
+    assert!(paths.iter().any(|p| p.path == r"D:\ExternalOnlyPath"), "外部进程新增的其它路径不应被删除");
+    assert!(paths.iter().any(|p| p.path == r"D:\AppAddedPath"));
+    assert_eq!(paths.iter().filter(|p| p.path == r"D:\CustomWoWS").count(), 0);
+    assert_eq!(
+        storage::get_setting(&other, storage::SETTING_SELECTED_GAME_PATH, ""),
+        STEAM_DEFAULT_PATH
+    );
+
+    let methods = storage::load_custom_input_methods(&other);
+    assert!(methods.iter().any(|m| m.display_name == "ExternalOnlyIme"), "外部进程新增的输入法不应被删除");
+    assert!(methods.iter().any(|m| m.display_name == "SavedCustomIme" && m.category == "ChineseTraditional"));
+    assert!(!methods.iter().any(|m| m.display_name == "AppTransientIme"));
+
+    drop(other);
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[gpui::test]
+fn language_db_failure_still_switches_session_language_and_toasts(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "lang-dbfail");
+
+    app.update(vtest, |this, _| {
+        this.state
+            .db
+            .lock()
+            .unwrap()
+            .execute_batch("DROP TABLE settings")
+            .unwrap();
+    });
+    vtest.update(|window, cx| {
+        let notes_before = window.notifications(cx).len();
+        app.update(cx, |this, cx| {
+            this.change_language("ja", window, cx);
+            assert_eq!(this.language_pref, "ja");
+            assert_eq!(i18n::t("Nav/Home"), "ホーム");
+        });
+        assert!(window.notifications(cx).len() > notes_before, "写库失败应弹 Error toast");
+    });
+
+    i18n::apply_preference("zh-Hans");
     let _ = fs::remove_dir_all(&temp_dir);
 }

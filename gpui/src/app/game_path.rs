@@ -3,43 +3,15 @@
 use super::*;
 
 impl WowsApp {
-    pub(super) fn persist_selected_game_path(&self, path: &str, window: &mut Window, cx: &mut App) {
-        if let Err(error) = service::save_selected_game_path(&self.state, path) {
-            push_toast(
-                window,
-                cx,
-                ToastLevel::Error,
-                i18n::t_args("Status/SaveFailed", &[error.to_string()]),
-            );
-        }
-    }
-
-    pub(super) fn persist_custom_game_paths(&self, window: &mut Window, cx: &mut App) -> bool {
-        let custom: Vec<PersistedGamePath> = self
-            .game_paths
-            .iter()
-            .filter(|option| option.is_custom)
-            .map(|option| PersistedGamePath {
-                display_name: option.display_name.clone(),
-                path: option.path.clone(),
-            })
-            .collect();
-        let result = self
-            .state
-            .db
-            .lock()
-            .map_err(|_| "lock".to_string())
-            .and_then(|conn| {
-                storage::save_custom_game_paths(&conn, &custom).map_err(|error| error.to_string())
-            });
-        match result {
+    pub(super) fn persist_selected_game_path(&self, path: &str, window: &mut Window, cx: &mut App) -> bool {
+        match service::save_selected_game_path(&self.state, path) {
             Ok(()) => true,
             Err(error) => {
                 push_toast(
                     window,
                     cx,
                     ToastLevel::Error,
-                    i18n::t_args("Status/SaveFailed", &[error]),
+                    i18n::t_args("Status/SaveFailed", &[error.to_string()]),
                 );
                 false
             }
@@ -51,12 +23,16 @@ impl WowsApp {
         path: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         if self.selected_game_path != path {
+            if !self.persist_selected_game_path(path, window, cx) {
+                cx.notify();
+                return false;
+            }
             self.selected_game_path = path.to_string();
-            self.persist_selected_game_path(path, window, cx);
         }
         cx.notify();
+        true
     }
 
     pub(super) fn add_custom_game_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -67,43 +43,76 @@ impl WowsApp {
         if path.is_empty() {
             return;
         }
+        self.add_custom_game_path_at(&path, window, cx);
+    }
 
+    pub(super) fn add_custom_game_path_at(
+        &mut self,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let path = path.trim();
+        if path.is_empty() {
+            return false;
+        }
         if let Some(existing) = self
             .game_paths
             .iter()
             .find(|option| option.path.to_lowercase() == path.to_lowercase())
         {
             let existing_path = existing.path.clone();
-            self.select_game_path(&existing_path, window, cx);
-            push_toast(
-                window,
-                cx,
-                ToastLevel::Info,
-                i18n::t("Status/CustomGamePathExists"),
-            );
-            return;
+            let selected = self.select_game_path(&existing_path, window, cx);
+            if selected {
+                push_toast(
+                    window,
+                    cx,
+                    ToastLevel::Info,
+                    i18n::t("Status/CustomGamePathExists"),
+                );
+            }
+            return selected;
         }
 
-        let name = std::path::Path::new(&path)
+        let name = std::path::Path::new(path)
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| path.clone());
-        self.game_paths.push(GamePathOption {
-            display_name: name,
-            path: path.clone(),
-            is_custom: true,
-        });
-        self.select_game_path(&path, window, cx);
-        if self.persist_custom_game_paths(window, cx) {
+            .unwrap_or_else(|| path.to_string());
+        let persisted = PersistedGamePath {
+            display_name: name.clone(),
+            path: path.to_string(),
+        };
+        let result = self
+            .state
+            .db
+            .lock()
+            .map_err(|_| storage::lock_poisoned_error())
+            .and_then(|conn| storage::upsert_custom_game_path_and_select(&conn, &persisted));
+        if let Err(error) = result {
             push_toast(
                 window,
                 cx,
-                ToastLevel::Success,
-                i18n::t("Status/CustomGamePathAdded"),
+                ToastLevel::Error,
+                i18n::t_args("Status/SaveFailed", &[error.to_string()]),
             );
+            return false;
         }
+
+        self.game_paths.push(GamePathOption {
+            display_name: name,
+            path: path.to_string(),
+            is_custom: true,
+        });
+        self.selected_game_path = path.to_string();
+        push_toast(
+            window,
+            cx,
+            ToastLevel::Success,
+            i18n::t("Status/CustomGamePathAdded"),
+        );
         cx.notify();
+        true
     }
 
     pub(super) fn open_game_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -130,16 +139,33 @@ impl WowsApp {
         cx: &mut Context<Self>,
     ) -> bool {
         let was_selected = self.selected_game_path == path;
+        let fallback = self
+            .game_paths
+            .iter()
+            .find(|option| option.path != path)
+            .map(|option| option.path.clone())
+            .unwrap_or_default();
+        let result = self
+            .state
+            .db
+            .lock()
+            .map_err(|_| storage::lock_poisoned_error())
+            .and_then(|conn| {
+                storage::delete_custom_game_path_and_fix_selection(&conn, path, &fallback)
+            });
+        if let Err(error) = result {
+            push_toast(
+                window,
+                cx,
+                ToastLevel::Error,
+                i18n::t_args("Status/SaveFailed", &[error.to_string()]),
+            );
+            return false;
+        }
+
         self.game_paths.retain(|option| option.path != path);
-        self.persist_custom_game_paths(window, cx);
         if was_selected {
-            let fallback = self
-                .game_paths
-                .first()
-                .map(|option| option.path.clone())
-                .unwrap_or_default();
-            self.selected_game_path = fallback.clone();
-            self.persist_selected_game_path(&fallback, window, cx);
+            self.selected_game_path = fallback;
         }
         push_toast(
             window,

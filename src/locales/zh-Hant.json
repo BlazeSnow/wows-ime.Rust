@@ -94,5 +94,6 @@
   "Settings/Restart/Close": "稍後",
   "Step/Progress": "第 {0} 步，共 {1} 步",
   "Step/Previous": "上一步",
-  "Step/Next": "下一步"
+  "Step/Next": "下一步",
+  "Status/InstanceAlreadyRunning": "程式已在執行中。"
 }

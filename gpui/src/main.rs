@@ -13,6 +13,7 @@ mod language;
 mod models;
 mod scanner;
 mod service;
+mod single_instance;
 mod state;
 mod storage;
 
@@ -44,6 +45,28 @@ impl gpui_kit::AssetSource for AppAssets {
 }
 
 fn main() {
+    // 与 Tauri 版共用互斥量名，必须在 open_app_state（建库/迁移）之前获取，并活到应用退出。
+    let _instance_guard = match single_instance::acquire(single_instance::SHARED_MUTEX_NAME) {
+        Ok(single_instance::SingleInstance::First(guard)) => Some(guard),
+        Ok(single_instance::SingleInstance::AlreadyRunning) => {
+            i18n::apply_preference("auto");
+            let titles = i18n::all_translations("AppDisplayName");
+            if !single_instance::activate_existing_window(&titles) {
+                rfd::MessageDialog::new()
+                    .set_title(i18n::t("AppDisplayName"))
+                    .set_description(i18n::t("Status/InstanceAlreadyRunning"))
+                    .set_level(rfd::MessageLevel::Info)
+                    .set_buttons(rfd::MessageButtons::Ok)
+                    .show();
+            }
+            std::process::exit(0);
+        }
+        Err(error) => {
+            eprintln!("[single-instance] 创建互斥量失败：{error}");
+            None
+        }
+    };
+
     let state = match service::open_app_state() {
         Ok(state) => state,
         Err(error) => {

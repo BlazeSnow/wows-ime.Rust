@@ -166,7 +166,6 @@ impl WowsApp {
                 );
                 let path = self.selected_game_path.clone();
                 self.persist_selected_game_path(&path, window, cx);
-                self.persist_custom_input_methods(window, cx);
             }
             Err(error) => {
                 push_toast(
