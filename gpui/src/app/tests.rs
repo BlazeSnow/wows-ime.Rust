@@ -14,8 +14,7 @@ use super::{
 use crate::error::AppError;
 use crate::models::{InputMethodScanResult, ScannedImeCandidate};
 use gpui::{
-    point, px, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
-    MouseUpEvent, TestAppContext, VisualTestContext,
+    point, px, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext,
 };
 use gpui_kit::{component::WindowExt as _, AppContext as _};
 
@@ -314,9 +313,9 @@ fn pointer_clicks_drive_steps_nav_and_rows(cx: &mut TestAppContext) {
     app.update(vtest, |this, _| assert_eq!(this.step, 2));
 
     // 切到设置页再切回主页：步骤和勾选状态保留
-    click_selector(vtest, "nav-settings");
+    click_sidebar_item(vtest, &i18n::t("Nav/Settings"));
     app.update(vtest, |this, _| assert_eq!(this.page, Page::Settings));
-    click_selector(vtest, "nav-home");
+    click_sidebar_item(vtest, &i18n::t("Nav/Home"));
     app.update(vtest, |this, _| {
         assert_eq!(this.page, Page::Home);
         assert_eq!(this.step, 2);
@@ -1280,88 +1279,54 @@ fn prepare_and_confirm_write_run_in_background_without_duplicate_runs(cx: &mut T
     let _ = fs::remove_dir_all(&temp_dir);
 }
 
-#[gpui::test]
-fn sidebar_nav_is_keyboard_focusable_and_activates_with_enter_and_space(cx: &mut TestAppContext) {
-    let _lang_guard = i18n::TEST_LANG_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    i18n::apply_preference("zh-Hans");
-    let (app, vtest, temp_dir) = setup(cx, "nav-kbd");
-
-    // 初始在主页，先聚焦设置导航按 Enter 切到设置页
-    vtest.update(|window, cx| {
-        app.update(cx, |this, cx| this.nav_settings_focus.focus(window, cx));
-    });
+fn click_sidebar_item(vtest: &mut VisualTestContext, label: &str) {
+    let bounds = sidebar_item_bounds(vtest, label);
+    vtest.simulate_click(bounds.center(), Modifiers::default());
+    vtest.run_until_parked();
     draw(vtest);
-    press_key(vtest, "enter");
-    draw(vtest);
-    app.update(vtest, |this, _| {
-        assert_eq!(this.page, Page::Settings, "聚焦设置导航后按 Enter 应进入设置页");
-    });
+}
 
-    vtest.update(|window, cx| {
-        app.update(cx, |this, cx| this.nav_home_focus.focus(window, cx));
-    });
-    draw(vtest);
-    press_key(vtest, "space");
-    draw(vtest);
-    app.update(vtest, |this, _| {
-        assert_eq!(this.page, Page::Home, "聚焦主页导航后按 Space 应回到主页");
-    });
+fn sidebar_item_bounds(
+    vtest: &mut VisualTestContext,
+    label: &str,
+) -> gpui::Bounds<gpui::Pixels> {
+    vtest.update(|window, _| {
+        gpui_kit::base::test_support::find_all(window, &[], &"sidebar-item".into())
+            .into_iter()
+            .find(|item| item.label() == Some(label))
+            .unwrap_or_else(|| panic!("找不到 GPU Kit 侧边栏项: {label}"))
+            .bounds()
+    })
+}
 
-    #[cfg(debug_assertions)]
-    {
-        click_selector(vtest, "nav-settings");
-        app.update(vtest, |this, _| assert_eq!(this.page, Page::Settings));
-        click_selector(vtest, "nav-home");
-        app.update(vtest, |this, _| assert_eq!(this.page, Page::Home));
-    }
-
-    let _ = fs::remove_dir_all(&temp_dir);
+fn sidebar_item_selected(vtest: &mut VisualTestContext, label: &str) -> Option<bool> {
+    vtest.update(|window, _| {
+        gpui_kit::base::test_support::find_all(window, &[], &"sidebar-item".into())
+            .into_iter()
+            .find(|item| item.label() == Some(label))
+            .and_then(|item| item.selected())
+    })
 }
 
 #[gpui::test]
-#[cfg_attr(
-    not(debug_assertions),
-    ignore = "debug_selector 仅在 debug_assertions 下记录边界"
-)]
-fn sidebar_mouse_down_switches_immediately_and_skips_redundant_notify(cx: &mut TestAppContext) {
+fn gpu_kit_sidebar_pointer_switches_pages_and_skips_redundant_notify(cx: &mut TestAppContext) {
     let _lang_guard = i18n::TEST_LANG_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     i18n::apply_preference("zh-Hans");
-    let (app, vtest, temp_dir) = setup(cx, "nav-mousedown");
+    let (app, vtest, temp_dir) = setup(cx, "gpu-kit-nav-ptr");
     draw(vtest);
 
-    let settings_center = vtest
-        .debug_bounds("nav-settings")
-        .expect("nav-settings 边界应存在")
-        .center();
+    let settings_label = i18n::t("Nav/Settings");
+    let home_label = i18n::t("Nav/Home");
+    assert_eq!(sidebar_item_selected(vtest, &home_label), Some(true));
+    assert_eq!(sidebar_item_selected(vtest, &settings_label), Some(false));
 
-    // 只按下鼠标左键（尚未松开）就必须完成切页，不等 mouseup
-    vtest.simulate_event(MouseDownEvent {
-        button: MouseButton::Left,
-        position: settings_center,
-        modifiers: Modifiers::default(),
-        click_count: 1,
-        first_mouse: false,
-    });
-    vtest.run_until_parked();
-    app.update(vtest, |this, _| {
-        assert_eq!(this.page, Page::Settings, "鼠标按下瞬间即应切到设置页，无需等松手");
-    });
-
-    vtest.simulate_event(MouseUpEvent {
-        button: MouseButton::Left,
-        position: settings_center,
-        modifiers: Modifiers::default(),
-        click_count: 1,
-    });
-    vtest.run_until_parked();
-    draw(vtest);
+    click_sidebar_item(vtest, &settings_label);
     app.update(vtest, |this, _| assert_eq!(this.page, Page::Settings));
+    assert_eq!(sidebar_item_selected(vtest, &settings_label), Some(true));
+    assert_eq!(sidebar_item_selected(vtest, &home_label), Some(false));
 
-    // 统计 WowsApp 自身 notify 次数：一次跨页点击只应触发一次，重复点当前页不应触发
     let notify_count = std::rc::Rc::new(std::cell::Cell::new(0usize));
     let _sub = vtest.update(|_, cx| {
         cx.observe(&app, {
@@ -1370,21 +1335,62 @@ fn sidebar_mouse_down_switches_immediately_and_skips_redundant_notify(cx: &mut T
         })
     });
     vtest.run_until_parked();
-    let before_home = notify_count.get();
-    click_selector(vtest, "nav-home");
-    assert_eq!(
-        notify_count.get() - before_home,
-        1,
-        "从设置切回主页只应产生一次实体通知（on_mouse_down 切页后 on_click 不重复触发）"
-    );
 
-    let before_repeat = notify_count.get();
-    click_selector(vtest, "nav-home");
-    assert_eq!(
-        notify_count.get(),
-        before_repeat,
-        "点击已选中的当前页导航不应触发额外重绘通知"
-    );
+    // 重复点击当前已选中项不应触发 WowsApp 实体重绘
+    click_sidebar_item(vtest, &settings_label);
+    assert_eq!(notify_count.get(), 0, "点击已选中项不应触发额外实体通知");
+
+    let before_home = notify_count.get();
+    click_sidebar_item(vtest, &home_label);
+    assert_eq!(notify_count.get() - before_home, 1, "切换回主页应只产生一次实体通知");
+    app.update(vtest, |this, _| assert_eq!(this.page, Page::Home));
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[gpui::test]
+fn gpu_kit_sidebar_keyboard_arrows_home_end_and_activation(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "gpu-kit-nav-kbd");
+
+    // 点击 Home 行将菜单焦点与当前行记录交给 GPU Kit SidebarMenu 管理
+    click_sidebar_item(vtest, &i18n::t("Nav/Home"));
+    app.update(vtest, |this, _| assert_eq!(this.page, Page::Home));
+
+    press_key(vtest, "down");
+    draw(vtest);
+    press_key(vtest, "enter");
+    draw(vtest);
+    app.update(vtest, |this, _| {
+        assert_eq!(this.page, Page::Settings, "Down 移动到设置后按 Enter 应切到设置页")
+    });
+
+    press_key(vtest, "home");
+    draw(vtest);
+    press_key(vtest, "space");
+    draw(vtest);
+    app.update(vtest, |this, _| {
+        assert_eq!(this.page, Page::Home, "Home 回到第一项后按 Space 应切回主页")
+    });
+
+    press_key(vtest, "end");
+    draw(vtest);
+    press_key(vtest, "enter");
+    draw(vtest);
+    app.update(vtest, |this, _| {
+        assert_eq!(this.page, Page::Settings, "End 跳到末项后按 Enter 应进入设置页")
+    });
+
+    press_key(vtest, "up");
+    draw(vtest);
+    press_key(vtest, "enter");
+    draw(vtest);
+    app.update(vtest, |this, _| {
+        assert_eq!(this.page, Page::Home, "Up 上移一项后按 Enter 应回到主页")
+    });
 
     let _ = fs::remove_dir_all(&temp_dir);
 }

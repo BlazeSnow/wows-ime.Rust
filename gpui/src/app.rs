@@ -24,10 +24,10 @@ use gpui_kit::component::{
     notification::{Notification, NotificationDelivery},
     radio::Radio,
     select::{Select, SelectEvent, SelectState},
+    sidebar::{Sidebar, SidebarMenu, SidebarMenuItem},
     tag::Tag,
-    ActiveTheme, Disableable, Icon, IndexPath, Sizable, Theme, ThemeStyled, TitleBar, WindowExt,
+    ActiveTheme, Disableable, Icon, IndexPath, Sizable, Theme, TitleBar, WindowExt,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::{
@@ -128,8 +128,6 @@ pub struct WowsApp {
     write_in_flight: bool,
     scan_outcome: Option<(usize, String)>,
     scan_notified: bool,
-    nav_home_focus: FocusHandle,
-    nav_settings_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -186,8 +184,6 @@ impl WowsApp {
             write_in_flight: false,
             scan_outcome: None,
             scan_notified: false,
-            nav_home_focus: cx.focus_handle(),
-            nav_settings_focus: cx.focus_handle(),
             _subscriptions: vec![lang_sub, appearance_sub],
         };
 
@@ -371,12 +367,38 @@ impl WowsApp {
 }
 
 impl Render for WowsApp {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let background = theme.background;
         let foreground = theme.foreground;
-        let border = theme.border;
-        let sidebar_bg = theme.sidebar;
+
+        let nav_entity = cx.entity().clone();
+        let home_entity = nav_entity.clone();
+        let sidebar = Sidebar::new("app-sidebar")
+            .w(px(180.))
+            .collapsible(false)
+            .collapsed(false)
+            .child(
+                SidebarMenu::new()
+                    .child(
+                        SidebarMenuItem::new(i18n::t("Nav/Home"))
+                            .id("nav-home")
+                            .icon(Icon::new(gpui_kit::assets::IconName::House))
+                            .active(self.page == Page::Home)
+                            .on_click(move |_, _, cx| {
+                                home_entity.update(cx, |this, cx| this.switch_page(Page::Home, cx));
+                            }),
+                    )
+                    .child(
+                        SidebarMenuItem::new(i18n::t("Nav/Settings"))
+                            .id("nav-settings")
+                            .icon(Icon::new(gpui_kit::assets::IconName::Settings))
+                            .active(self.page == Page::Settings)
+                            .on_click(move |_, _, cx| {
+                                nav_entity.update(cx, |this, cx| this.switch_page(Page::Settings, cx));
+                            }),
+                    ),
+            );
 
         let content = match self.page {
             Page::Home => self.render_home(cx),
@@ -408,34 +430,7 @@ impl Render for WowsApp {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(
-                        div()
-                            .w(px(160.))
-                            .flex_shrink_0()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .border_r_1()
-                            .border_color(border)
-                            .bg(sidebar_bg)
-                            .p_3()
-                            .child(self.nav_item(
-                                "nav-home",
-                                gpui_kit::assets::IconName::House,
-                                i18n::t("Nav/Home"),
-                                self.page == Page::Home,
-                                window,
-                                cx,
-                            ))
-                            .child(self.nav_item(
-                                "nav-settings",
-                                gpui_kit::assets::IconName::Settings,
-                                i18n::t("Nav/Settings"),
-                                self.page == Page::Settings,
-                                window,
-                                cx,
-                            )),
-                    )
+                    .child(sidebar)
                     .child(
                         div()
                             .id(match self.page {
@@ -459,96 +454,5 @@ impl WowsApp {
         }
         self.page = target_page;
         cx.notify();
-    }
-
-    pub(super) fn nav_item(
-        &self,
-        id: &'static str,
-        icon: gpui_kit::assets::IconName,
-        label: String,
-        active: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let theme = cx.theme();
-        let active_bg = theme.list_active;
-        let active_fg = theme.list_highlight_foreground;
-        let hover_bg = theme.sidebar_accent;
-        let hover_fg = theme.sidebar_accent_foreground;
-        let text_fg = theme.sidebar_foreground.opacity(0.78);
-        let indicator_color = if active {
-            active_fg
-        } else {
-            theme.list_active.opacity(0.)
-        };
-
-        let target_page = if id == "nav-home" {
-            Page::Home
-        } else {
-            Page::Settings
-        };
-        let focus_handle = if id == "nav-home" {
-            self.nav_home_focus.clone()
-        } else {
-            self.nav_settings_focus.clone()
-        };
-
-        // 选中/未选中统一 MEDIUM 字重、固定行高与绝对定位左侧指示条，避免切换瞬间文字跳动；
-        // 不用 focus 背景覆盖选中色（鼠标按下 track_focus 抢焦点会把高亮冲掉），只给键盘焦点画焦点环。
-        div()
-            .id(id)
-            .debug_selector(move || id.to_string())
-            .tab_index(0)
-            .track_focus(&focus_handle)
-            .role(gpui_kit::Role::Button)
-            .aria_label(label.clone())
-            .when(
-                focus_handle.is_focused(window) && window.last_input_was_keyboard(),
-                |d| d.focus_ring_style(window, cx),
-            )
-            .relative()
-            .flex()
-            .items_center()
-            .w_full()
-            .h(px(38.))
-            .rounded_lg()
-            .gap_2()
-            .px_3()
-            .font_weight(FontWeight::MEDIUM)
-            .cursor_pointer()
-            .when(active, |d| d.bg(active_bg).text_color(active_fg))
-            .when(!active, |d| {
-                d.text_color(text_fg)
-                    .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-            })
-            .active(move |s| s.bg(active_bg))
-            .on_mouse_down(
-                gpui_kit::MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    this.switch_page(target_page, cx);
-                }),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.switch_page(target_page, cx);
-            }))
-            .on_key_down(cx.listener(move |this, event: &gpui_kit::KeyDownEvent, _, cx| {
-                let key = event.keystroke.key.as_str();
-                if key == "enter" || key == "space" {
-                    this.switch_page(target_page, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .child(
-                div()
-                    .absolute()
-                    .left(px(4.))
-                    .top(px(11.))
-                    .w(px(3.))
-                    .h(px(16.))
-                    .rounded_full()
-                    .bg(indicator_color),
-            )
-            .child(Icon::new(icon).size_4())
-            .child(label)
     }
 }
