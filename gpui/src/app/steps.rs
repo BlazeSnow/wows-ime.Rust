@@ -153,25 +153,23 @@ impl WowsApp {
             })
         };
 
-        window.open_dialog(cx, move |dialog, window, cx| {
+        window.open_alert_dialog(cx, move |alert, window, cx| {
             if focus_once.replace(false) {
                 ok_focus.focus(window, cx);
             }
             let submit_ok = submit.clone();
             let submit_click = submit.clone();
             let ok_focus_track = ok_focus.clone();
-            dialog
+            alert
                 .title(title.clone())
-                .overlay_closable(false)
-                .close_button(false)
-                .on_ok(move |_, window, cx| submit_ok(window, cx))
-                .on_cancel(|_, _, _| true)
-                .child(div().text_sm().child(content.clone()))
+                .description(content.clone())
+                .button_props(
+                    DialogButtonProps::default()
+                        .on_ok(move |_, window, cx| submit_ok(window, cx))
+                        .on_cancel(|_, _, _| true),
+                )
                 .footer(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
+                    DialogFooter::new()
                         .child(with_debug_tag(
                             "cancel-write-btn".to_string(),
                             Button::new("cancel-write")
@@ -331,9 +329,7 @@ impl WowsApp {
     }
 
     pub(super) fn render_confirm_step(&self, cx: &mut Context<Self>) -> Div {
-        let theme = cx.theme();
-        let muted_fg = theme.muted_foreground;
-        let border_color = theme.border;
+        let muted_fg = cx.theme().muted_foreground;
         let selected: Vec<ImeItem> = self
             .input_methods
             .iter()
@@ -341,67 +337,67 @@ impl WowsApp {
             .cloned()
             .collect();
 
-        let mut table = div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .border_1()
-            .border_color(border_color)
-            .rounded_lg();
-        table = table.child(
-            div()
-                .flex()
-                .items_center()
-                .bg(theme.table_head)
-                .border_b_1()
-                .border_color(border_color)
-                .px_3()
-                .py_2()
-                .text_color(muted_fg)
-                .text_xs()
-                .child(div().w(px(48.)).flex_shrink_0().child(""))
-                .child(div().flex_1().min_w_0().child(i18n::t("ImeTableHeaderName.Text")))
-                .child(
-                    div()
-                        .w(px(128.))
-                        .flex_shrink_0()
-                        .child(i18n::t("ImeTableHeaderCategory.Text")),
-                ),
-        );
+        let mut body_rows = Vec::new();
         for (index, item) in selected.iter().enumerate() {
-            table = table.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .px_3()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(border_color)
+            body_rows.push(
+                TableRow::new()
+                    .id(ElementId::Name(
+                        format!("confirm-ime-row-{index}").into(),
+                    ))
                     .child(
-                        div()
-                            .w(px(48.))
-                            .flex_shrink_0()
+                        TableCell::new()
+                            .w(px(56.))
+                            .min_w(px(56.))
                             .text_color(muted_fg)
                             .child((index + 1).to_string()),
                     )
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(item.display_name.clone()),
+                        TableCell::new().min_w_0().child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(item.display_name.clone()),
+                        ),
                     )
                     .child(
-                        div()
+                        TableCell::new()
                             .w(px(128.))
-                            .flex_shrink_0()
+                            .min_w(px(128.))
                             .child(Self::category_label(item.category)),
                     ),
             );
         }
+
+        let table = Table::new()
+            .id("confirm-ime-table")
+            .small()
+            .accessibility_label(i18n::t("ConfirmImeSectionHeader.Text"))
+            .rounded_lg()
+            .child(
+                TableHeader::new().child(
+                    TableRow::new()
+                        .child(
+                            TableHead::new()
+                                .w(px(56.))
+                                .min_w(px(56.))
+                                .child(""),
+                        )
+                        .child(
+                            TableHead::new()
+                                .min_w_0()
+                                .child(i18n::t("ImeTableHeaderName.Text")),
+                        )
+                        .child(
+                            TableHead::new()
+                                .w(px(128.))
+                                .min_w(px(128.))
+                                .child(i18n::t("ImeTableHeaderCategory.Text")),
+                        ),
+                ),
+            )
+            .child(TableBody::new().children(body_rows));
 
         let body = div()
             .w_full()
@@ -422,7 +418,7 @@ impl WowsApp {
                     .text_color(muted_fg)
                     .child(self.selected_game_path.clone()),
             )
-            .child(div().h(px(1.)).bg(border_color))
+            .child(Separator::horizontal().w_full().h(px(1.)))
             .child(
                 div()
                     .font_weight(FontWeight::MEDIUM)

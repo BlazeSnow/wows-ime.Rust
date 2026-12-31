@@ -20,11 +20,15 @@ use std::collections::HashMap;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
+    dialog::{DialogButtonProps, DialogFooter},
+    form::{Field, Form},
     input::{Input, InputState},
     notification::{Notification, NotificationDelivery},
     radio::Radio,
     select::{Select, SelectEvent, SelectState},
+    separator::Separator,
     sidebar::{Sidebar, SidebarMenu, SidebarMenuItem},
+    table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow},
     tag::Tag,
     ActiveTheme, Disableable, Icon, IndexPath, Sizable, Theme, TitleBar, WindowExt,
 };
@@ -325,7 +329,7 @@ impl WowsApp {
         title: String,
         hint: Option<String>,
         icon: Option<gpui_kit::assets::IconName>,
-        content: Div,
+        content: impl IntoElement,
         cx: &App,
     ) -> Div {
         let theme = cx.theme();

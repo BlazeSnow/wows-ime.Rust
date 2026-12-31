@@ -32,25 +32,23 @@ impl WowsApp {
             })
         };
 
-        window.open_dialog(cx, move |dialog, window, cx| {
+        window.open_alert_dialog(cx, move |alert, window, cx| {
             if focus_once.replace(false) {
                 ok_focus.focus(window, cx);
             }
             let submit_ok = submit.clone();
             let submit_click = submit.clone();
             let ok_focus_track = ok_focus.clone();
-            dialog
+            alert
                 .title(title.clone())
-                .overlay_closable(false)
-                .close_button(false)
-                .on_ok(move |_, window, cx| submit_ok(window, cx))
-                .on_cancel(|_, _, _| true)
-                .child(div().text_sm().child(content.clone()))
+                .description(content.clone())
+                .button_props(
+                    DialogButtonProps::default()
+                        .on_ok(move |_, window, cx| submit_ok(window, cx))
+                        .on_cancel(|_, _, _| true),
+                )
                 .footer(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
+                    DialogFooter::new()
                         .child(with_debug_tag(
                             "cancel-delete-path-btn".to_string(),
                             Button::new("cancel-delete-path")
@@ -120,23 +118,24 @@ impl WowsApp {
                 .on_ok(move |_, window, cx| submit_ok(window, cx))
                 .on_cancel(|_, _, _| true)
                 .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .child(div().text_sm().child(name_label.clone()))
-                        .child(with_debug_tag(
-                            "add-ime-input".to_string(),
-                            Input::new(&name_input),
-                        ))
-                        .child(div().text_sm().child(category_label_text.clone()))
-                        .child(Select::new(&category_select).w_full()),
+                    Form::vertical()
+                        .w_full()
+                        .child(
+                            Field::new()
+                                .label(name_label.clone())
+                                .child(with_debug_tag(
+                                    "add-ime-input".to_string(),
+                                    Input::new(&name_input).w_full(),
+                                )),
+                        )
+                        .child(
+                            Field::new()
+                                .label(category_label_text.clone())
+                                .child(Select::new(&category_select).w_full()),
+                        ),
                 )
                 .footer(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
+                    DialogFooter::new()
                         .child(with_debug_tag(
                             "cancel-add-ime-btn".to_string(),
                             Button::new("cancel-add-ime")
@@ -184,25 +183,23 @@ impl WowsApp {
             .unwrap_or(false)
         });
 
-        window.open_dialog(cx, move |dialog, window, cx| {
+        window.open_alert_dialog(cx, move |alert, window, cx| {
             if focus_once.replace(false) {
                 ok_focus.focus(window, cx);
             }
             let submit_ok = submit.clone();
             let submit_click = submit.clone();
             let ok_focus_track = ok_focus.clone();
-            dialog
+            alert
                 .title(title.clone())
-                .overlay_closable(false)
-                .close_button(false)
-                .on_ok(move |_, window, cx| submit_ok(window, cx))
-                .on_cancel(|_, _, _| true)
-                .child(div().text_sm().child(content.clone()))
+                .description(content.clone())
+                .button_props(
+                    DialogButtonProps::default()
+                        .on_ok(move |_, window, cx| submit_ok(window, cx))
+                        .on_cancel(|_, _, _| true),
+                )
                 .footer(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
+                    DialogFooter::new()
                         .child(with_debug_tag(
                             "cancel-delete-ime-btn".to_string(),
                             Button::new("cancel-delete-ime")
