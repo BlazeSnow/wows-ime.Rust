@@ -25,7 +25,7 @@ use gpui_kit::component::{
     radio::Radio,
     select::{Select, SelectEvent, SelectState},
     tag::Tag,
-    ActiveTheme, Disableable, Icon, IndexPath, Sizable, Theme, TitleBar, WindowExt,
+    ActiveTheme, Disableable, Icon, IndexPath, Sizable, Theme, ThemeStyled, TitleBar, WindowExt,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -371,16 +371,12 @@ impl WowsApp {
 }
 
 impl Render for WowsApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let background = theme.background;
         let foreground = theme.foreground;
         let border = theme.border;
         let sidebar_bg = theme.sidebar;
-        let muted_foreground = theme.muted_foreground;
-        let accent_bg = theme.secondary;
-        let secondary_fg = theme.secondary_foreground;
-        let hover_bg = theme.accent;
 
         let content = match self.page {
             Page::Home => self.render_home(cx),
@@ -428,10 +424,7 @@ impl Render for WowsApp {
                                 gpui_kit::assets::IconName::House,
                                 i18n::t("Nav/Home"),
                                 self.page == Page::Home,
-                                accent_bg,
-                                secondary_fg,
-                                hover_bg,
-                                muted_foreground,
+                                window,
                                 cx,
                             ))
                             .child(self.nav_item(
@@ -439,10 +432,7 @@ impl Render for WowsApp {
                                 gpui_kit::assets::IconName::Settings,
                                 i18n::t("Nav/Settings"),
                                 self.page == Page::Settings,
-                                accent_bg,
-                                secondary_fg,
-                                hover_bg,
-                                muted_foreground,
+                                window,
                                 cx,
                             )),
                     )
@@ -463,18 +453,35 @@ impl Render for WowsApp {
 }
 
 impl WowsApp {
+    fn switch_page(&mut self, target_page: Page, cx: &mut Context<Self>) {
+        if self.page == target_page {
+            return;
+        }
+        self.page = target_page;
+        cx.notify();
+    }
+
     pub(super) fn nav_item(
         &self,
         id: &'static str,
         icon: gpui_kit::assets::IconName,
         label: String,
         active: bool,
-        active_bg: Hsla,
-        active_fg: Hsla,
-        hover_bg: Hsla,
-        text_fg: Hsla,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let theme = cx.theme();
+        let active_bg = theme.list_active;
+        let active_fg = theme.list_highlight_foreground;
+        let hover_bg = theme.sidebar_accent;
+        let hover_fg = theme.sidebar_accent_foreground;
+        let text_fg = theme.sidebar_foreground.opacity(0.78);
+        let indicator_color = if active {
+            active_fg
+        } else {
+            theme.list_active.opacity(0.)
+        };
+
         let target_page = if id == "nav-home" {
             Page::Home
         } else {
@@ -485,6 +492,9 @@ impl WowsApp {
         } else {
             self.nav_settings_focus.clone()
         };
+
+        // 选中/未选中统一 MEDIUM 字重、固定行高与绝对定位左侧指示条，避免切换瞬间文字跳动；
+        // 不用 focus 背景覆盖选中色（鼠标按下 track_focus 抢焦点会把高亮冲掉），只给键盘焦点画焦点环。
         div()
             .id(id)
             .debug_selector(move || id.to_string())
@@ -492,32 +502,52 @@ impl WowsApp {
             .track_focus(&focus_handle)
             .role(gpui_kit::Role::Button)
             .aria_label(label.clone())
-            .focus(move |style| style.bg(hover_bg))
+            .when(
+                focus_handle.is_focused(window) && window.last_input_was_keyboard(),
+                |d| d.focus_ring_style(window, cx),
+            )
+            .relative()
             .flex()
             .items_center()
+            .w_full()
+            .h(px(38.))
             .rounded_lg()
             .gap_2()
             .px_3()
-            .py_2()
+            .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
-            .when(active, |d| {
-                d.bg(active_bg)
-                    .text_color(active_fg)
-                    .font_weight(FontWeight::MEDIUM)
+            .when(active, |d| d.bg(active_bg).text_color(active_fg))
+            .when(!active, |d| {
+                d.text_color(text_fg)
+                    .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
             })
-            .when(!active, |d| d.text_color(text_fg).hover(|s| s.bg(hover_bg)))
+            .active(move |s| s.bg(active_bg))
+            .on_mouse_down(
+                gpui_kit::MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.switch_page(target_page, cx);
+                }),
+            )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.page = target_page;
-                cx.notify();
+                this.switch_page(target_page, cx);
             }))
             .on_key_down(cx.listener(move |this, event: &gpui_kit::KeyDownEvent, _, cx| {
                 let key = event.keystroke.key.as_str();
                 if key == "enter" || key == "space" {
-                    this.page = target_page;
-                    cx.notify();
+                    this.switch_page(target_page, cx);
                     cx.stop_propagation();
                 }
             }))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(4.))
+                    .top(px(11.))
+                    .w(px(3.))
+                    .h(px(16.))
+                    .rounded_full()
+                    .bg(indicator_color),
+            )
             .child(Icon::new(icon).size_4())
             .child(label)
     }

@@ -14,7 +14,8 @@ use super::{
 use crate::error::AppError;
 use crate::models::{InputMethodScanResult, ScannedImeCandidate};
 use gpui::{
-    point, px, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext,
+    point, px, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    MouseUpEvent, TestAppContext, VisualTestContext,
 };
 use gpui_kit::{component::WindowExt as _, AppContext as _};
 
@@ -1315,6 +1316,75 @@ fn sidebar_nav_is_keyboard_focusable_and_activates_with_enter_and_space(cx: &mut
         click_selector(vtest, "nav-home");
         app.update(vtest, |this, _| assert_eq!(this.page, Page::Home));
     }
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "debug_selector 仅在 debug_assertions 下记录边界"
+)]
+fn sidebar_mouse_down_switches_immediately_and_skips_redundant_notify(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "nav-mousedown");
+    draw(vtest);
+
+    let settings_center = vtest
+        .debug_bounds("nav-settings")
+        .expect("nav-settings 边界应存在")
+        .center();
+
+    // 只按下鼠标左键（尚未松开）就必须完成切页，不等 mouseup
+    vtest.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position: settings_center,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    vtest.run_until_parked();
+    app.update(vtest, |this, _| {
+        assert_eq!(this.page, Page::Settings, "鼠标按下瞬间即应切到设置页，无需等松手");
+    });
+
+    vtest.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position: settings_center,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+    });
+    vtest.run_until_parked();
+    draw(vtest);
+    app.update(vtest, |this, _| assert_eq!(this.page, Page::Settings));
+
+    // 统计 WowsApp 自身 notify 次数：一次跨页点击只应触发一次，重复点当前页不应触发
+    let notify_count = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let _sub = vtest.update(|_, cx| {
+        cx.observe(&app, {
+            let count = notify_count.clone();
+            move |_, _| count.set(count.get() + 1)
+        })
+    });
+    vtest.run_until_parked();
+    let before_home = notify_count.get();
+    click_selector(vtest, "nav-home");
+    assert_eq!(
+        notify_count.get() - before_home,
+        1,
+        "从设置切回主页只应产生一次实体通知（on_mouse_down 切页后 on_click 不重复触发）"
+    );
+
+    let before_repeat = notify_count.get();
+    click_selector(vtest, "nav-home");
+    assert_eq!(
+        notify_count.get(),
+        before_repeat,
+        "点击已选中的当前页导航不应触发额外重绘通知"
+    );
 
     let _ = fs::remove_dir_all(&temp_dir);
 }

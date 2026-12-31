@@ -66,8 +66,8 @@ Copy-Item "target\release\wows-ime-gpui.exe" "out\wows-ime.exe"
 
 ```powershell
 cargo run --release        # 编译并启动（首次编译 gpui 约需几分钟）
-cargo test                 # debug 下 96 个测试：后端业务、单实例互斥、首选语言列表匹配与多字符串解析、本地化一致性、增量持久化、后台异步写入及 GPUI 无头 UI 测试（含侧边栏键盘导航、simulate_click / Enter / Esc）
-cargo test --release       # release 下 92 项通过、4 个依赖 debug_bounds 的点击测试因 release 不记录边界而自动 ignore（具体数量以实际 cargo test 输出为准）
+cargo test                 # debug 下 97 个测试：后端业务、单实例互斥、首选语言列表匹配与多字符串解析、本地化一致性、增量持久化、后台异步写入及 GPUI 无头 UI 测试（含侧边栏按下即切页与键盘导航、simulate_click / Enter / Esc）
+cargo test --release       # release 下 92 项通过、5 个依赖 debug_bounds 的鼠标测试因 release 不记录边界而自动 ignore（具体数量以实际 cargo test 输出为准）
 ```
 
 测试小提示：在使用 `#[gpui::test]` 的模块里不要 `use super::*` / `use gpui_kit::*`——它们会把宏名 `test` 带进作用域，让宏内部生成的裸 `#[test]` 解析成宏自身造成无限自递归（本仓库已在 `src/app/tests.rs` 测试模块里避坑并注释说明）。
