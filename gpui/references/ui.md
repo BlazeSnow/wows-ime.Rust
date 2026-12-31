@@ -7,9 +7,14 @@ div (flex_col, size_full, bg=theme.background)
 ├── TitleBar (h=40px，左侧 AppIcon + App/Title，右侧系统最小化/最大化/关闭按钮命中区)
 └── div (flex, flex_1, min_h_0)
     ├── Sidebar ("app-sidebar"，gpui-kit 原生侧边栏，w=180px，不可折叠)
-    └── div ("home-scroll" 或 "settings-scroll"，flex_1, min_w_0, overflow_y_scroll, p_5)
+    │   ├── SidebarMenu：主页 / 设置（SidebarMenuItem）
+    │   └── footer：SidebarFooter + Label（版本号）
+    └── overflow_y_scrollbar() 包装的原生滚动区 ("home-scroll" 或 "settings-scroll"，外层 flex_1, min_w_0，内层 p_5)
         └── match self.page：render_home(cx) 或 render_settings(cx)
 ```
+
+- 主内容区与第 2 步列表的滚动使用 `gpui_kit::component::scroll::ScrollableElement::overflow_y_scrollbar()`，获得原生 `Scrollbar` 浮层而不是裸 `overflow_y_scroll`。
+- **`Scrollable` 布局注意**：`Scrollable::render` 会把原 `div` 变成内部 `content`（追加 `.flex_none()`、清除 `max_h`），并把原 `div` 的 `flex_*`、`size`、`min_size`、`max_size` 复制到外层 wrapper；padding 留在内部 `content` 上随内容滚动（滚动条贴外侧边缘，不会被 padding 顶出）。需要限高滚动的容器（如第 2 步 `max_h(px(384.))`）必须同时加 `.h_auto()`，否则 wrapper 默认 `size_full()` 的 `100%` 高度会让限高计算异常。`Scrollable` 的 `.id(...)` 是固有方法，设置外层 wrapper 的 ID，各调用点位置不同也天然隔离 `ScrollHandle`。
 
 - 标题栏只用一条自定义 `TitleBar`（`TitleBar::window_options()` 创建窗口时隐藏系统原生标题栏），不要在外面再叠一条原生标题栏。
 - 主页与设置页互斥渲染，但 `WowsApp` 实体本身常驻，所以 `step`、`input_methods` 勾选/分类等**数据状态切页不丢**（与 Tauri 隐藏 DOM 的效果等价）。
@@ -74,18 +79,17 @@ Sidebar::new("app-sidebar")
 4. **失败不关弹窗**：添加输入法的空名/重名/写库失败返回 `false`，输入内容和弹窗保留；删除确认在 DB 写失败时返回 `false`，弹窗保留供重试或取消。
 5. **写配置确认框**：`confirm_write` 只负责启动后台写入并返回是否启动成功，返回 `true` 后弹窗正常关闭，结果稍后通过 toast 呈现。
 
-## 4. 点击冒泡与交互目标
+## 4. `ListItem` 行布局与点击冒泡
 
-GPUI 的 `div.on_click` 在 MouseUp 冒泡阶段触发，且**普通 `Button` 的 `on_click` 不会自动 `stop_propagation`**，必须显式处理嵌套点击：
+第 1 步路径行与第 2 步输入法行统一使用 GPU Kit 原生 `ListItem`（`gpui_kit::component::list::ListItem`）：
 
-- 第 1 步路径行：
-  - 整行 `div` 负责 hover、`cursor_pointer` 和选中；
-  - 单选圈外层包 `radio_cell`（带 `.id(...)` 的 Stateful 容器）并 `.on_click(|_, _, cx| cx.stop_propagation())`，单选圈自身 `on_change` 负责切换选中；
-  - 自定义路径删除按钮：在 `on_click` 闭包**首行**调用 `cx.stop_propagation()`（否则点删除会冒泡选中该行，确认删除后又错误回退到预设首项）。测试已通过真实鼠标点击覆盖该回归。
-- 第 2 步输入法行：
-  - 勾选框外层 `ime-check-wrap-{index}` 拦截冒泡，防止点勾选框与整行 toggle 叠加变成切两次；
-  - 分类下拉列 `ime-select-cell-{index}` 拦截冒泡，防止下拉选择改变勾选状态；
-  - 操作列 `ime-action-cell-{index}` 拦截冒泡，删除按钮点击不触发行勾选切换。
+- **原生能力**：`.on_click(...)` 点击回调、`.hover`（组件内部管理，**不要**外部链 `.hover(...)`）、`.selected(bool)` 原生 `list_active` 选中底色（保持 `theme.list.active_highlight` 行为，不改 accent 前景对比）、`.rounded_lg()`、`.accessibility_label(...)`。
+- **两个布局细节（踩坑点）**：
+  1. `ListItem` 会把所有 `.child(...)` 放进内部一个普通 `div().w_full()`（非 flex 容器），所以每行**只传一个** `h_flex().w_full().min_w_0()...` 根节点，内部自行分左右两区，不要平铺多个顶层 `.child()`。
+  2. `ListItem` 默认样式写死 `.text_base()` 再 `.refine_style(&self.style)`，所以每行必须链 `.text_sm()` 覆盖回 14px，避免比页面其他文字大一号。
+- **点击冒泡**：GPUI 的 `on_click` 在 MouseUp 冒泡阶段触发，且**普通 `Button`/`Checkbox`/`ListItem` 的 `on_click` 不会自动 `stop_propagation`**，嵌套控件必须显式拦截：
+  - 第 1 步路径行：`ListItem.on_click` 调 `select_game_path`；`Radio` 外层 `game-path-radio-wrap-{index}` 拦截冒泡（`Radio.on_change` 自己切选中）；删除按钮自身 `on_click` 首行 `cx.stop_propagation()`，且外层包 `div().flex_shrink_0()` 防止被长路径挤压。
+  - 第 2 步输入法行：`ListItem.on_click` 切换该行勾选；`ime-check-wrap-{index}` 拦截勾选框冒泡（防切两次）、`ime-select-cell-{index}` 拦截分类 `Select` 冒泡、`ime-action-cell-{index}` 拦截删除按钮冒泡。所有包装层都保留 `debug_selector`，现有 `click_selector` 测试无需改 selector。
 - `with_debug_tag(selector, child)` 用外层 `div().debug_selector(...)` 包装按钮而不改变按钮本身的点击逻辑（仅 `debug_assertions` 下记录 `debug_bounds`）。
 
 ## 5. 主题、语言刷新与通知
@@ -100,20 +104,22 @@ GPUI 的 `div.on_click` 在 MouseUp 冒泡阶段触发，且**普通 `Button` �
   6. `cx.refresh_windows()` + `cx.notify()`。
 - Toast：统一走 `push_toast(window, cx, level, message)`，固定 `Anchor::BottomRight`（默认上方会挡步骤条/按钮），`NotificationDelivery::InApp`，按 `ToastLevel`（Info/Success/Warning/Error）映射 `Notification::info/success/warning/error`。
 
-## 6. 布局与文本溢出约束
+## 6. 卡片、设置页与各步 GPU Kit 组件选型
 
-- 路径行 `text_cell` 加 `overflow_hidden()`：显示名 `flex_shrink_1().min_w_0().max_w(px(220.)).overflow_hidden().text_ellipsis()`，路径 `flex_1().min_w_0().overflow_hidden().text_ellipsis()`，避免 255 字符文件夹名把右侧路径和删除按钮挤出或叠字。
-- 步骤进度条（`render_step_bar`）：用 GPU Kit **`Stepper`**（`.small()`、`.text_center(true)`、`.selected_index(self.step - 1)`，三个 `StepperItem` 文本用 `Step/GamePath`、`Step/InputMethod`、`Step/ConfirmWrite` 三语短标题），连接线由 `Stepper` 自带；下方一行左侧是 `Step/Progress` 小字、右侧是 `Button` 组（上一步 / 下一步或写入配置）。`Stepper` 节点可点击，走 `go_to_step`：点更早步骤直接回退；点更后步骤循环调 `go_next`，遇到校验拦截（未选路径、未勾输入法、扫描未完待推进等）即停止，绝不绕过校验直跳第 3 步。
-- 第 3 步汇总表：使用 GPU Kit 轻量 **`Table` 家族**（`Table` / `TableHeader` / `TableBody` / `TableRow` / `TableHead` / `TableCell`，无 `TableState` 委托），`.small()` 紧凑尺寸；固定列显式 `.w(px(56.)).min_w(px(56.))`（序号）与 `.w(px(128.)).min_w(px(128.))`（分类，覆盖组件默认 `MIN_CELL_WIDTH=100`），名称列 `min_w_0()` 内部套 `overflow_hidden().text_ellipsis()` 省略长文本；`selected_game_path` 同样加省略截断。路径下方分隔线用 `Separator::horizontal().w_full().h(px(1.))`（`Separator` 内部线是 absolute 定位，外层需显式 `h(px(1.))`）。
-- 保留为布局容器（不强换组件的部分）：
-  - `WowsApp::card`（7 处卡片）：内部标题+图标+hint 位于框内的卡片壳，参数 `content: impl IntoElement` 以便容纳 `Table`；`GroupBox` 默认把标题放在框外，会改变卡片视觉布局，故保留卡片壳。
-  - 第 2 步交互勾选表行壳：需要固定表头、整行点击切换勾选以及三个防冒泡列区；轻量 `TableRow` 不内置行 `on_click` 且固定列有 `MIN_CELL_WIDTH=100`，行内 `Checkbox`/`Select`/`Tag`/`Button` 已全部是 GPU Kit 组件。
-  - 第 1 步路径复合行壳：`RadioGroup` 只排 `Radio` 子项放不下行内删除按钮，保留自定义行容器（内层 `Radio`/`Button` 为 GPU Kit）。
-- 第 2 步行内名称文本补 `min_w_0()` 配合 `overflow_hidden().text_ellipsis()`。
+- **卡片（`WowsApp::card`，7 处）**：返回 `GroupBox`（`GroupBox::new().outline()`，`GroupBoxVariants` trait 需在作用域内），外框、边框、`theme.radius`、`p_4` 全由组件提供。因为 `GroupBox.title()` 渲染在边框**外**且为 muted 小字，为保留“图标+标题+hint 在卡片框内”的视觉，卡片把标题行（`h_flex` + `Icon` + 标题）与 `Label` hint 一起放进内部 `v_flex().gap_3()` 作为单个 child。各 `render_game_path_step` / `render_ime_step` / `render_confirm_step` 返回类型同步改为 `GroupBox`。
+- **步骤进度条（`render_step_bar`）**：`Stepper`（`.small()`、`.text_center(true)`、`.selected_index(self.step - 1)`，三个 `StepperItem` 用 `Step/GamePath`、`Step/InputMethod`、`Step/ConfirmWrite`），节点点击走 `go_to_step`（回退直接跳，前进循环走 `go_next` 校验，不绕过拦截）。下方左侧是 `Label`（`Step/Progress`），右侧是 `Button` 组：第 3 步的写入配置按钮用 `.loading(self.write_in_flight || self.prepare_in_flight)`（GPU Kit loading 态自带 Spinner 且点击惰性，不再叠加 `.disabled()`）。
+- **第 1 步路径列表**：`v_flex().gap_2()` 内放 `ListItem` 行，内部依次是 `Radio`（`accessibility_label` 为路径显示名）、显示名（`max_w(220)` 省略）、路径（`flex_1` 省略）与可选删除按钮。`RadioGroup` 只排 `Radio` 子项放不下复合行，故不使用。卡片底部按钮行是 `h_flex` 包 `Button`。
+- **第 2 步输入法列表**：
+  - 表头与行右区用相同的 `gap_3()` 及固定宽（分类 `px(180)`、`flex_shrink_0`；操作 `px(96)`、`flex_shrink_0`）保证列对齐；
+  - 行内左侧 `Checkbox` + 名称（`min_w_0` 省略）+ 系统来源 `Tag::secondary().xsmall()`，右侧分类 `Select::new(...).small()` 与自定义项删除 `Button`；
+  - 列表滚动容器是 `.max_h(px(384.)).h_auto().overflow_y_scrollbar().id("ime-list-scroll")`；
+  - 列表为空且 `scan_in_flight` 时显示 `Spinner::new()` + `Status/ScanningIme` 居中提示；重新扫描按钮用 `.loading(self.scan_in_flight)` 替代原 `.disabled`。
+- **第 3 步确认页**：轻量 `Table` 家族（`Table` / `TableHeader` / `TableBody` / `TableRow` / `TableHead` / `TableCell`）+ `Separator::horizontal().w_full().h(px(1.))`。分类列用 `Self::category_tag`（简体 `Tag::primary`、繁体 `Tag::warning`、日文 `Tag::info`，均 `.xsmall()`）。游戏路径用 `Label`（`.selectable(true)` 支持拖选复制，外加 `overflow_hidden().whitespace_nowrap().text_ellipsis()` 防长路径溢出）。轻量 `TableRow` 不支持行 `on_click`，故交互勾选列表用 `ListItem` 而不是 `TableRow`。
+- **设置页**：语言卡片内是 `Select`；官网与仓库卡片的 URL 用 GPU Kit `Link`，下方保留 `Button`。`Link` 只传 `.on_click` 调 `open_external`（统一失败 toast），**不要同时传 `.href()`**——`Link` 的 `on_click` 里会先 `cx.open_url(href)` 再调 `on_click`，两者都传会打开两次。`Link` 本身无 Tab 焦点（仅指针可达），所以下方必须保留原生 `Button` 供键盘访问。版本号用 `Label::new(...).selectable(true)`。
 
 ## 7. 无障碍与键盘可达
 
 - 侧边栏交给 GPU Kit `SidebarMenu`（`Role::Tree` / `Role::TreeItem`，自带方向键和焦点环）；步骤节点 `StepperTrigger` 自带 `role(Button)`、Tab 焦点与 Enter 激活（已接通 `go_to_step`）。`AlertDialog` 的 `.title`/`.description` 会自动写入无障碍名称与描述。
-- 自定义交互 `div` 若承担按钮角色，需有 `.tab_index(0)`（会设 `focusable` 与 `tab_stop`）、`.track_focus`、`.role(Role::Button)`、`.on_key_down` 与键盘焦点环（仅键盘焦点时显示，不盖选中态）。
+- `ListItem` 与原先的裸行 `div` 一样不会自动设置 `tab_index`（鼠标整行点击），键盘用户通过行内 Tab 可达的原生 `Checkbox`（勾选）、`Select`、`Button` 完成操作；行已设置 `.accessibility_label(...)`。`Label` 自带 `Role::Label` 与 `aria_value`；`Button` loading 态自动展示进度图标且禁止重复触发。
 - Radio 补 `.accessibility_label(路径显示名)`；表头全选 Checkbox 补 `.accessibility_label(i18n::t("Ime/SelectAll"))`；行 Checkbox 补 `.accessibility_label(输入法名称)`（否则读屏只念“复选框”）。
 - 弹窗确认按钮默认聚焦、`on_ok`/`on_cancel` 已接通，键盘可完整走完所有确认/取消流程。

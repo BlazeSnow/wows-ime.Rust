@@ -346,13 +346,12 @@ impl WowsApp {
                     .justify_between()
                     .gap_3()
                     .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(i18n::t_args(
-                                "Step/Progress",
-                                &[self.step.to_string(), TOTAL_STEPS.to_string()],
-                            )),
+                        Label::new(i18n::t_args(
+                            "Step/Progress",
+                            &[self.step.to_string(), TOTAL_STEPS.to_string()],
+                        ))
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground),
                     )
                     .child(buttons),
             )
@@ -409,7 +408,7 @@ impl WowsApp {
                         TableCell::new()
                             .w(px(128.))
                             .min_w(px(128.))
-                            .child(Self::category_label(item.category)),
+                            .child(Self::category_tag(item.category)),
                     ),
             );
         }
@@ -443,11 +442,9 @@ impl WowsApp {
             )
             .child(TableBody::new().children(body_rows));
 
-        let body = div()
+        let body = v_flex()
             .w_full()
             .min_w_0()
-            .flex()
-            .flex_col()
             .gap_3()
             .child(
                 div()
@@ -455,12 +452,16 @@ impl WowsApp {
                     .child(i18n::t("GameRootLabel.Text")),
             )
             .child(
-                div()
+                Label::new(self.selected_game_path.clone())
+                    .id("confirm-game-path")
+                    .w_full()
                     .min_w_0()
                     .overflow_hidden()
+                    .whitespace_nowrap()
                     .text_ellipsis()
+                    .text_sm()
                     .text_color(muted_fg)
-                    .child(self.selected_game_path.clone()),
+                    .selectable(true),
             )
             .child(Separator::horizontal().w_full().h(px(1.)))
             .child(

@@ -61,8 +61,8 @@ node tools/check-locales.mjs
 1. **XML 兼容**：`<游戏根目录>\bin\<所有纯数字目录>\res_mods\ime_config.xml`，UTF-8 无 BOM，分组顺序简→日→繁，Tag 固定；绝不硬编码版本目录号 → [references/game-config.md](references/game-config.md)。
 2. **持久化可靠**：自定义列表与选中路径按主键增量事务写入，**先落库成功再改内存与弹成功提示**；失败只弹 `Status/SaveFailed` 并保持内存与 DB 一致 → [references/storage.md](references/storage.md)。
 3. **主线程不阻塞**：TSF 扫描、目录文件检查、XML 写入、打开目录走后台 executor；回主线程用 `WeakEntity` + `window_handle().update` 安全落地。
-4. **本地化零硬编码**：用户可见文本全部走 `i18n` 与三语 JSON（当前 104 键）；`gpui/locales` 必须与根 `src/locales` 逐字节一致 → [references/i18n.md](references/i18n.md)。
-5. **UI 交互约定**：侧边栏用 `gpui-kit` 原生 `Sidebar` 组件（不自绘样式覆盖）；确认框接 `on_ok`/`on_cancel`；内部嵌套按钮必须处理点击冒泡 → [references/ui.md](references/ui.md)。
+4. **本地化零硬编码**：用户可见文本全部走 `i18n` 与三语 JSON（当前 105 键）；`gpui/locales` 必须与根 `src/locales` 逐字节一致 → [references/i18n.md](references/i18n.md)。
+5. **UI 交互约定**：尽量使用 `gpui-kit` 原生组件——侧边栏 `Sidebar`、卡片 `GroupBox`、列表行 `ListItem`、步骤条 `Stepper`、汇总表 `Table`、弹窗 `Dialog`/`AlertDialog`（含 `Form`/`Field`/`DialogFooter`）、`Button`（loading 态）/`Link`/`Label`/`Tag`/`Spinner` 与原生滚动条 `overflow_y_scrollbar()`，不自绘样式覆盖；确认框接 `on_ok`/`on_cancel`；内部嵌套控件必须处理点击冒泡 → [references/ui.md](references/ui.md)。
 6. **版本与发布独立**：GPUI 版本只改 `gpui/Cargo.toml` 并同步 `Cargo.lock`；`gpui/tag.ps1` 推 `gpui-v*` tag → CI 发 GitHub prerelease → 开发者手动上传商店测试 flight。正式分发渠道只有微软商店 MSIX → [references/release.md](references/release.md)。
 
 ## 5. 文档索引

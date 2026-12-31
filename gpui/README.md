@@ -9,7 +9,7 @@
 - 业务层模块（`gameconfig`、`scanner`、`storage`、`models`、`language`、`error`、`state`）直接从 `src-tauri/src` 移植，连同单元测试一起保留，生成的 `ime_config.xml` 与 WinUI 3 / Tauri 版完全一致（UTF-8 无 BOM、分组顺序简→日→繁）。
 - **共用同一个数据库**：数据目录沿用 Tauri 版的 `%APPDATA%\com.blazesnow.wowsime\settings.db`，所以从 Tauri 版切换到 GPUI 版会自动沿用已选路径、自定义游戏路径、自定义输入法和语言偏好；旧 WinUI 3 版数据迁移逻辑同样保留。自定义路径与自定义输入法的增删/分类修改改为按主键增量写库（多步写入走单事务），先落库成功再更新内存，不再全量快照覆盖其它行。两版还共用同一个单实例命名互斥量（`com.blazesnow.wowsime-sim`），防止双开或两版同时运行互写数据库。
 - 界面结构对齐原版本：左侧使用 `gpui-kit` 原生 `Sidebar` + `SidebarMenu` + `SidebarMenuItem` 组件（主页 / 设置，内置选中/悬停样式与方向键/Home/End + Enter/Space 键盘导航，切页保留向导状态）；步骤进度用 `Stepper`、第 3 步汇总用轻量 `Table` 家族、确认弹窗用原生 `AlertDialog` + `DialogFooter`、添加输入法表单用 `Form`/`Field`、分隔线用 `Separator`（按钮、输入、下拉、勾选、Tag、Toast 等控件同样均为 `gpui-kit` 组件）；保留第 1 步路径复合行、第 2 步交互勾选行外壳与卡片外壳为布局容器。
-- 多语言复用 `src/locales/*.json`（复制到本目录 `locales/`，根目录文案变动时需同步复制过来；Rust 单测与 `tools/check-locales.mjs` 双重校验 104 键完整且与根目录文件逐字节一致），用 Rust 端查找器支持扁平键与 `{0}` 占位符；同时调用 `gpui-kit` 的 `set_locale` 让组件内置文案跟随语言。
+- 多语言复用 `src/locales/*.json`（复制到本目录 `locales/`，根目录文案变动时需同步复制过来；Rust 单测与 `tools/check-locales.mjs` 双重校验 105 键完整且与根目录文件逐字节一致），用 Rust 端查找器支持扁平键与 `{0}` 占位符；同时调用 `gpui-kit` 的 `set_locale` 让组件内置文案跟随语言。
 - 窗口图标通过 `build.rs` + `winresource` 嵌入 exe；PerMonitorV2 DPI 感知与应用清单由 GPUI 平台层自带（不要再重复嵌清单，否则链接报 CVT1100 资源重复）。
 
 ## 构建与运行

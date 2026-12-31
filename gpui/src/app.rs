@@ -256,6 +256,16 @@ impl WowsApp {
         }
     }
 
+    pub(super) fn category_tag(category: ImeCategory) -> Tag {
+        match category {
+            ImeCategory::ChineseSimplified => Tag::primary(),
+            ImeCategory::ChineseTraditional => Tag::warning(),
+            ImeCategory::Japanese => Tag::info(),
+        }
+        .xsmall()
+        .child(Self::category_label(category))
+    }
+
     fn preset_game_paths() -> Vec<GamePathOption> {
         [
             ("GamePathOption/Steam", STEAM_DEFAULT_PATH),
