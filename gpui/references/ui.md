@@ -62,11 +62,15 @@ Sidebar::new("app-sidebar")
 
 共同模式：
 
-1. **统一提交闭包**：`let submit: Rc<dyn Fn(&mut Window, &mut App) -> bool>`，封装一次实际操作并返回“是否成功/是否应关闭弹窗”。
-   - 同时配置 `.on_ok(move |_, window, cx| submit_ok(window, cx))` 和 `.on_cancel(|_, _, _| true)`，自定义 footer 的确定按钮 `on_click` 调同一个闭包并按返回值决定是否 `window.close_dialog(cx)`。
-   - 这样输入框按 Enter（被 dialog surface 转成 `Confirm` action）与鼠标点确定走完全相同的逻辑；若只写自定义 footer 不配 `on_ok`，GPUI Kit 默认 `on_ok` 直接返回 `true` 关窗而不执行业务，是大坑。
-2. **默认焦点放确定按钮（确认类）**：确认框自定义 footer 先排“取消”后排“确定”，默认 Tab 首焦点会落在取消按钮导致 Enter 变成取消。用弹窗外创建的 `cx.focus_handle()` 做 `ok_focus`，在 builder 首次执行（`Cell<bool>` 标记只执行一次）时 `ok_focus.focus(window, cx)`，并给确定按钮 `.track_focus(&ok_focus)`。添加输入法弹窗初始焦点放在名称输入框（用户可直接打字）。
-3. **确认框防误关**：三个确认框（删除路径、删除输入法、写入确认）设置 `.overlay_closable(false).close_button(false)`：遮罩点击和右上角 X 不会绕过确认，Esc 或“取消”按钮正常取消。
+1. **组件选型**：
+   - 三个确认框（删除路径、删除输入法、写入确认）用 `window.open_alert_dialog` 打开 GPU Kit 原生 `AlertDialog`，配 `.title(...)` 和 `.description(...)`（自动生成 `DialogTitle`/`DialogDescription` 并写入无障碍标题/描述）。`AlertDialog` **原生禁用遮罩关闭且默认无右上角 X**（不要再调已废弃的 `overlay_closable`），Esc 或“取消”按钮正常取消。
+   - 添加输入法用普通 `Dialog`（表单输入需要输入框内回车提交语义）+ `.w(px(420.))`，正文用 GPU Kit **`Form::vertical()` + `Field::new().label(...)`** 排标签与控件（名称字段内放带 `add-ime-input` debug 标签的 `Input`，分类字段内放 `Select`）。
+   - 四个弹窗底部统一用 GPU Kit **`DialogFooter::new()`**（自带右对齐与 `gap_2`）而不是裸 `div().flex().justify_end()`；内部确定/取消按钮仍是 `with_debug_tag` 包着的 `Button`，保留测试选择器与 `track_focus`。
+2. **统一提交闭包与 `button_props`**：
+   - `let submit: Rc<dyn Fn(&mut Window, &mut App) -> bool>`，封装一次实际操作并返回“是否成功/是否应关闭弹窗”。
+   - `AlertDialog` 通过 `.button_props(DialogButtonProps::default().on_ok(...).on_cancel(|_, _, _| true))` 安装 `Confirm`/`Cancel` 动作回调（`Dialog` 直接用 `.on_ok(...).on_cancel(...)`）；自定义 `DialogFooter` 的确定按钮 `on_click` 调同一个闭包并按返回值决定是否 `window.close_dialog(cx)`。
+   - 这样按 Enter 转换的 `Confirm` 与鼠标点确定走完全相同的逻辑；若只写自定义 footer 不接 `on_ok`，GPUI Kit 默认 `on_ok` 直接返回 `true` 关窗而不执行业务，是大坑。
+3. **默认焦点**：自定义 footer 先排“取消”后排“确定”，所以确认框仍用弹窗外创建的 `cx.focus_handle()` 作 `ok_focus`，在 builder 首次执行（`Cell<bool>` 只执行一次）时 `ok_focus.focus(window, cx)` 并 `.track_focus(&ok_focus)` 到确定按钮（注意 `AlertDialog` 在有自定义 footer 时会把内部 `default_button_focus` 置空，不会覆盖这个焦点）。添加输入法弹窗初始焦点放在名称输入框（用户可直接打字）。
 4. **失败不关弹窗**：添加输入法的空名/重名/写库失败返回 `false`，输入内容和弹窗保留；删除确认在 DB 写失败时返回 `false`，弹窗保留供重试或取消。
 5. **写配置确认框**：`confirm_write` 只负责启动后台写入并返回是否启动成功，返回 `true` 后弹窗正常关闭，结果稍后通过 toast 呈现。
 
@@ -99,12 +103,17 @@ GPUI 的 `div.on_click` 在 MouseUp 冒泡阶段触发，且**普通 `Button` �
 ## 6. 布局与文本溢出约束
 
 - 路径行 `text_cell` 加 `overflow_hidden()`：显示名 `flex_shrink_1().min_w_0().max_w(px(220.)).overflow_hidden().text_ellipsis()`，路径 `flex_1().min_w_0().overflow_hidden().text_ellipsis()`，避免 255 字符文件夹名把右侧路径和删除按钮挤出或叠字。
-- 第 3 步表格：外层 `table` / `body` `w_full().min_w_0()`；序号 `w(px(48.))` 和分类 `w(px(128.))` 固定列加 `flex_shrink_0()`，名称列 `flex_1().min_w_0().overflow_hidden().text_ellipsis()`；`selected_game_path` 同样加省略截断。
+- 步骤进度条（`render_step_bar`）：用 GPU Kit **`Stepper`**（`.small()`、`.text_center(true)`、`.selected_index(self.step - 1)`，三个 `StepperItem` 文本用 `Step/GamePath`、`Step/InputMethod`、`Step/ConfirmWrite` 三语短标题），连接线由 `Stepper` 自带；下方一行左侧是 `Step/Progress` 小字、右侧是 `Button` 组（上一步 / 下一步或写入配置）。`Stepper` 节点可点击，走 `go_to_step`：点更早步骤直接回退；点更后步骤循环调 `go_next`，遇到校验拦截（未选路径、未勾输入法、扫描未完待推进等）即停止，绝不绕过校验直跳第 3 步。
+- 第 3 步汇总表：使用 GPU Kit 轻量 **`Table` 家族**（`Table` / `TableHeader` / `TableBody` / `TableRow` / `TableHead` / `TableCell`，无 `TableState` 委托），`.small()` 紧凑尺寸；固定列显式 `.w(px(56.)).min_w(px(56.))`（序号）与 `.w(px(128.)).min_w(px(128.))`（分类，覆盖组件默认 `MIN_CELL_WIDTH=100`），名称列 `min_w_0()` 内部套 `overflow_hidden().text_ellipsis()` 省略长文本；`selected_game_path` 同样加省略截断。路径下方分隔线用 `Separator::horizontal().w_full().h(px(1.))`（`Separator` 内部线是 absolute 定位，外层需显式 `h(px(1.))`）。
+- 保留为布局容器（不强换组件的部分）：
+  - `WowsApp::card`（7 处卡片）：内部标题+图标+hint 位于框内的卡片壳，参数 `content: impl IntoElement` 以便容纳 `Table`；`GroupBox` 默认把标题放在框外，会改变卡片视觉布局，故保留卡片壳。
+  - 第 2 步交互勾选表行壳：需要固定表头、整行点击切换勾选以及三个防冒泡列区；轻量 `TableRow` 不内置行 `on_click` 且固定列有 `MIN_CELL_WIDTH=100`，行内 `Checkbox`/`Select`/`Tag`/`Button` 已全部是 GPU Kit 组件。
+  - 第 1 步路径复合行壳：`RadioGroup` 只排 `Radio` 子项放不下行内删除按钮，保留自定义行容器（内层 `Radio`/`Button` 为 GPU Kit）。
 - 第 2 步行内名称文本补 `min_w_0()` 配合 `overflow_hidden().text_ellipsis()`。
 
 ## 7. 无障碍与键盘可达
 
-- 侧边栏交给 GPU Kit `SidebarMenu`（`Role::Tree` / `Role::TreeItem`，自带方向键和焦点环）。
+- 侧边栏交给 GPU Kit `SidebarMenu`（`Role::Tree` / `Role::TreeItem`，自带方向键和焦点环）；步骤节点 `StepperTrigger` 自带 `role(Button)`、Tab 焦点与 Enter 激活（已接通 `go_to_step`）。`AlertDialog` 的 `.title`/`.description` 会自动写入无障碍名称与描述。
 - 自定义交互 `div` 若承担按钮角色，需有 `.tab_index(0)`（会设 `focusable` 与 `tab_stop`）、`.track_focus`、`.role(Role::Button)`、`.on_key_down` 与键盘焦点环（仅键盘焦点时显示，不盖选中态）。
 - Radio 补 `.accessibility_label(路径显示名)`；表头全选 Checkbox 补 `.accessibility_label(i18n::t("Ime/SelectAll"))`；行 Checkbox 补 `.accessibility_label(输入法名称)`（否则读屏只念“复选框”）。
 - 弹窗确认按钮默认聚焦、`on_ok`/`on_cancel` 已接通，键盘可完整走完所有确认/取消流程。

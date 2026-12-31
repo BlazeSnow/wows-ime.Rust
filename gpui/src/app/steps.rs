@@ -261,37 +261,58 @@ impl WowsApp {
         true
     }
 
+    pub(super) fn go_to_step(
+        &mut self,
+        target_step: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = target_step.clamp(1, TOTAL_STEPS);
+        if target < self.step {
+            self.step = target;
+            cx.notify();
+            return;
+        }
+        while self.step < target {
+            let before = self.step;
+            self.go_next(window, cx);
+            if self.step == before {
+                break;
+            }
+        }
+    }
+
     pub(super) fn render_step_bar(&self, cx: &mut Context<Self>) -> Div {
-        let mut bar = div().flex().items_center().gap_3().child(
-            div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(i18n::t_args(
-                    "Step/Progress",
-                    &[self.step.to_string(), TOTAL_STEPS.to_string()],
-                )),
-        );
+        let stepper = Stepper::new("wizard-stepper")
+            .small()
+            .text_center(true)
+            .selected_index(self.step.saturating_sub(1))
+            .items([
+                StepperItem::new().child(i18n::t("Step/GamePath")),
+                StepperItem::new().child(i18n::t("Step/InputMethod")),
+                StepperItem::new().child(i18n::t("Step/ConfirmWrite")),
+            ])
+            .on_click(cx.listener(|this, index: &usize, window, cx| {
+                this.go_to_step(*index + 1, window, cx);
+            }));
 
-        bar = bar.child(div().flex_1().h(px(1.)).bg(cx.theme().border));
-
+        let mut buttons = div().flex().items_center().gap_2();
         if self.step > 1 {
-            bar = bar.child(with_debug_tag(
+            buttons = buttons.child(with_debug_tag(
                 "step-previous-btn".to_string(),
                 Button::new("step-previous")
                     .outline()
                     .label(i18n::t("Step/Previous"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if this.step > 1 {
-                            this.step -= 1;
-                            cx.notify();
-                        }
-                        let _ = window;
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let previous = this.step.saturating_sub(1).max(1);
+                        this.step = previous;
+                        cx.notify();
                     })),
             ));
         }
 
         if self.step < TOTAL_STEPS {
-            bar.child(with_debug_tag(
+            buttons = buttons.child(with_debug_tag(
                 "step-next-btn".to_string(),
                 Button::new("step-next")
                     .primary()
@@ -301,7 +322,7 @@ impl WowsApp {
                     })),
             ))
         } else {
-            bar.child(with_debug_tag(
+            buttons = buttons.child(with_debug_tag(
                 "write-config-btn".to_string(),
                 Button::new("write-config")
                     .primary()
@@ -310,8 +331,31 @@ impl WowsApp {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.prepare_write(window, cx);
                     })),
-            ))
+            ));
         }
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(stepper)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(i18n::t_args(
+                                "Step/Progress",
+                                &[self.step.to_string(), TOTAL_STEPS.to_string()],
+                            )),
+                    )
+                    .child(buttons),
+            )
     }
 
     pub(super) fn render_home(&mut self, cx: &mut Context<Self>) -> Div {

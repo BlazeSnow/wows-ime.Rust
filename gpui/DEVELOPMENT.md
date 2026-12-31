@@ -39,8 +39,8 @@
 cargo run --release                 # 编译并启动原生窗口
 cargo build --release               # 产出 target/release/wows-ime-gpui.exe
 cargo check                         # 快速检查非测试构建告警（改 UI 后建议跑）
-cargo test                          # debug 测试：97 项全部执行
-cargo test --release                # release 测试：93 项执行，4 项 debug_bounds 测试自动 ignore
+cargo test                          # debug 测试：98 项全部执行
+cargo test --release                # release 测试：94 项执行，4 项 debug_bounds 测试自动 ignore
 
 # 本地打包 MSIX bundle（输出到 gpui/msix/out/）
 .\make-msix.ps1
@@ -61,7 +61,7 @@ node tools/check-locales.mjs
 1. **XML 兼容**：`<游戏根目录>\bin\<所有纯数字目录>\res_mods\ime_config.xml`，UTF-8 无 BOM，分组顺序简→日→繁，Tag 固定；绝不硬编码版本目录号 → [references/game-config.md](references/game-config.md)。
 2. **持久化可靠**：自定义列表与选中路径按主键增量事务写入，**先落库成功再改内存与弹成功提示**；失败只弹 `Status/SaveFailed` 并保持内存与 DB 一致 → [references/storage.md](references/storage.md)。
 3. **主线程不阻塞**：TSF 扫描、目录文件检查、XML 写入、打开目录走后台 executor；回主线程用 `WeakEntity` + `window_handle().update` 安全落地。
-4. **本地化零硬编码**：用户可见文本全部走 `i18n` 与三语 JSON（当前 101 键）；`gpui/locales` 必须与根 `src/locales` 逐字节一致 → [references/i18n.md](references/i18n.md)。
+4. **本地化零硬编码**：用户可见文本全部走 `i18n` 与三语 JSON（当前 104 键）；`gpui/locales` 必须与根 `src/locales` 逐字节一致 → [references/i18n.md](references/i18n.md)。
 5. **UI 交互约定**：侧边栏用 `gpui-kit` 原生 `Sidebar` 组件（不自绘样式覆盖）；确认框接 `on_ok`/`on_cancel`；内部嵌套按钮必须处理点击冒泡 → [references/ui.md](references/ui.md)。
 6. **版本与发布独立**：GPUI 版本只改 `gpui/Cargo.toml` 并同步 `Cargo.lock`；`gpui/tag.ps1` 推 `gpui-v*` tag → CI 发 GitHub prerelease → 开发者手动上传商店测试 flight。正式分发渠道只有微软商店 MSIX → [references/release.md](references/release.md)。
 
@@ -84,7 +84,7 @@ node tools/check-locales.mjs
 
 仅改 `gpui/` 时至少全部通过：
 
-1. `gpui/` 下 `cargo test`（97 项）与 `cargo test --release`（93 过 + 4 ignore）；
+1. `gpui/` 下 `cargo test`（98 项）与 `cargo test --release`（94 过 + 4 ignore）；
 2. `gpui/` 下 `cargo check`（非测试构建零警告）；
 3. 根目录 `node tools/check-locales.mjs`（改了 locale 时必跑，没改也建议跑）。
 

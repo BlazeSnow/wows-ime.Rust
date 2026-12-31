@@ -28,6 +28,7 @@ use gpui_kit::component::{
     select::{Select, SelectEvent, SelectState},
     separator::Separator,
     sidebar::{Sidebar, SidebarMenu, SidebarMenuItem},
+    stepper::{Stepper, StepperItem},
     table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow},
     tag::Tag,
     ActiveTheme, Disableable, Icon, IndexPath, Sizable, Theme, TitleBar, WindowExt,

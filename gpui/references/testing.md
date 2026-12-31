@@ -6,8 +6,8 @@
 
 | 命令 | 当前基线 | 说明 |
 | --- | --- | --- |
-| `cargo test` | **97 passed, 0 failed, 0 ignored** | 完整测试集，含 4 个依赖 `debug_bounds` 的真实鼠标点击测试 |
-| `cargo test --release` | **93 passed, 0 failed, 4 ignored** | 4 个 `debug_selector` 点击测试自动忽略；其余 93 项（含两个 GPU Kit Sidebar 测试）全部真实运行 |
+| `cargo test` | **98 passed, 0 failed, 0 ignored** | 完整测试集，含 4 个依赖 `debug_bounds` 的真实鼠标点击测试 |
+| `cargo test --release` | **94 passed, 0 failed, 4 ignored** | 4 个 `debug_selector` 点击测试自动忽略；其余 94 项（含 GPU Kit Sidebar 与 Stepper 测试）全部真实运行 |
 
 若新增/删除测试，同步更新 `gpui/README.md` 与 `gpui/DEVELOPMENT.md` 中的测试数量说明。CI（`gpui-release.yml`）在打包前跑 `cargo test --release`，所以**核心新功能测试尽量不要依赖 `debug_bounds`**，保证 release CI 能跑到。
 

@@ -238,10 +238,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn three_locales_load_and_have_all_101_keys() {
+    fn three_locales_load_and_have_all_104_keys() {
         let tables = tables();
         for code in ["zh-Hans", "zh-Hant", "ja"] {
-            assert_eq!(tables[code].len(), 101, "{code} key count");
+            assert_eq!(tables[code].len(), 104, "{code} key count");
+            assert!(tables[code].contains_key("Step/GamePath"));
+            assert!(tables[code].contains_key("Step/InputMethod"));
+            assert!(tables[code].contains_key("Step/ConfirmWrite"));
             assert!(tables[code].contains_key("Status/InstanceAlreadyRunning"));
             assert!(tables[code].contains_key("Dialog/StartupError/Title"));
             assert!(tables[code].contains_key("Status/DbInitFailed"));
@@ -372,7 +375,7 @@ mod completeness_tests {
     fn all_languages_share_identical_key_sets_and_placeholders() {
         let tables = tables();
         let base = &tables[language::CHINESE_SIMPLIFIED];
-        assert_eq!(base.len(), 101);
+        assert_eq!(base.len(), 104);
         for code in [language::CHINESE_TRADITIONAL, language::JAPANESE] {
             let other = &tables[code];
             assert_eq!(other.len(), base.len(), "{code} 键数量不一致");

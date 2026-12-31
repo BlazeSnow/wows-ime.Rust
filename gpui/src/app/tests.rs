@@ -1394,3 +1394,55 @@ fn gpu_kit_sidebar_keyboard_arrows_home_end_and_activation(cx: &mut TestAppConte
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
+
+#[gpui::test]
+fn gpu_kit_stepper_renders_items_and_click_navigates_with_validation(cx: &mut TestAppContext) {
+    let _lang_guard = i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    i18n::apply_preference("zh-Hans");
+    let (app, vtest, temp_dir) = setup(cx, "gpu-kit-stepper");
+    draw(vtest);
+
+    let count_step_items = |vtest: &mut VisualTestContext| {
+        vtest.update(|window, _| {
+            gpui_kit::base::test_support::snapshots(window)
+                .into_iter()
+                .filter(|s| s.role() == Some(gpui_kit::Role::ListItem))
+                .count()
+        })
+    };
+    assert_eq!(count_step_items(vtest), 3, "Stepper 应渲染 3 个步骤节点");
+
+    vtest.update(|window, cx| {
+        app.update(cx, |this, cx| {
+            assert!(this.add_custom_ime("Stepper测试输入法", ImeCategory::ChineseSimplified, window, cx));
+            this.go_to_step(3, window, cx);
+            assert_eq!(this.step, 3, "有选中输入法时应能连续推进到第 3 步");
+            this.go_to_step(2, window, cx);
+            assert_eq!(this.step, 2);
+            for item in &mut this.input_methods {
+                item.is_selected = false;
+            }
+            this.go_to_step(3, window, cx);
+            assert_eq!(this.step, 2, "未勾选输入法时跳到第 3 步必须被 go_next 校验拦下");
+        });
+    });
+    draw(vtest);
+    assert_eq!(count_step_items(vtest), 3);
+
+    // 真实点击第 1 个 Stepper 节点：回到第 1 步
+    let trigger_bounds = vtest.update(|window, _| {
+        gpui_kit::base::test_support::find(window, &[], &("trigger", 0usize).into())
+            .expect("第 1 个 Stepper trigger 应存在")
+            .bounds()
+    });
+    vtest.simulate_click(trigger_bounds.center(), Modifiers::default());
+    vtest.run_until_parked();
+    draw(vtest);
+    app.update(vtest, |this, _| {
+        assert_eq!(this.step, 1, "点击第 1 个 Stepper 节点应回到第 1 步");
+    });
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}
