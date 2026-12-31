@@ -2,6 +2,8 @@
 
 用 [GPUI Kit](https://gpui-kit.com/)（基于 Zed GPUI 的原生 Rust 桌面 UI）复刻 `wows-ime`，**不依赖 Tauri / WebView2**，启动后是一个纯原生 Win32 窗口。
 
+开发文档：GPUI 专属开发索引与命令见 [DEVELOPMENT.md](DEVELOPMENT.md)，架构、存储、UI、i18n、测试与发布规范见 [references/](references/README.md)。
+
 ## 与 Tauri 版的关系
 
 - 业务层模块（`gameconfig`、`scanner`、`storage`、`models`、`language`、`error`、`state`）直接从 `src-tauri/src` 移植，连同单元测试一起保留，生成的 `ime_config.xml` 与 WinUI 3 / Tauri 版完全一致（UTF-8 无 BOM、分组顺序简→日→繁）。

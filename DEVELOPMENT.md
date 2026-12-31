@@ -9,7 +9,7 @@ wows-ime（Tauri 2 重构版）的开发索引。**本文件只作索引与速�
 
 本仓库是 wows-ime 的 Tauri 2 重构版（原版为 WinUI 3 应用）。产品定位、红线与对外承诺见 [references/product-spec.md](references/product-spec.md)。
 
-在 `gpui` 分支上，仓库根目录另有独立的 `gpui/` 目录（独立 `[workspace]` 的 Rust crate）：用 `gpui-kit`（原生 GPUI 组件，无 WebView2）复刻同一套业务与界面，说明见 [gpui/README.md](gpui/README.md)。它与 Tauri 版共用 `%APPDATA%\com.blazesnow.wowsime\settings.db`，业务模块与测试移植自 `src-tauri`（复制到 `gpui/src` 的独立副本，独立 `[workspace]`，后续改动需与 `src-tauri` 保持同步），本地化三份 JSON 由 Rust 单测与 `tools/check-locales.mjs` 双重校验与根目录一致；GPUI 另含按项增量事务持久化、与 Tauri 共享的单实例互斥量与 GPUI UI 测试。GPUI 版本独立维护在 `gpui/Cargo.toml`（不使用根 `package.json` 或根 `version.ps1`/`tag.ps1`），本地打包脚本为 `gpui/make-msix.ps1`，独立打 tag 脚本为 `gpui/tag.ps1`（生成并推送 `gpui-vX.Y.Z.W` tag）。CI 方面 `.github/workflows/gpui-release.yml` 监听 `gpui-v*` tag（测试、x64+arm64 打包并发布 **GitHub prerelease**，不上传微软商店；商店测试包由开发者手动上传到 Partner Center 包 flight），原 Tauri `.github/workflows/release.yml` 已暂时改为仅 `workflow_dispatch` 手动触发。
+仓库另有独立的 GPUI 原生版目录 `gpui/`（`gpui-kit` 原生组件、无 WebView2、独立 `[workspace]`）。它有自己的开发文档体系：**GPUI 的开发索引与规范请以 [gpui/DEVELOPMENT.md](gpui/DEVELOPMENT.md) 和 [gpui/references/](gpui/references/README.md) 为准**，本文件与根 `references/` 只管 Tauri 版。当前 CI 方面 `.github/workflows/gpui-release.yml` 监听 `gpui-v*` tag（打包发 GitHub prerelease 供手动上传商店测试 flight），原 Tauri `.github/workflows/release.yml` 暂时只保留 `workflow_dispatch` 手动触发。
 
 ## 2. 技术栈
 
@@ -32,8 +32,7 @@ pnpm build            # 构建发布 exe
 pnpm test             # 前端测试
 cargo test            # 后端测试（src-tauri）
 node tools/check-locales.mjs   # 本地化一致性校验（npm run check:locales）
-gpui/make-msix.ps1    # GPUI 版本地打包 msixbundle
-gpui/tag.ps1          # GPUI 独立版本打 gpui-v* tag 并推送，触发 GitHub prerelease（供手动上传商店测试 flight）
+scripts/make-msix.ps1 # Tauri 版打包 msixbundle（GPUI 命令与发版见 gpui/DEVELOPMENT.md）
 version.ps1 / tag.ps1 # Tauri 版版本同步 / Tauri tag（Tauri tag 自动 CI 已暂停）
 ```
 
