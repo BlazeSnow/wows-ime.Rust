@@ -65,31 +65,71 @@ impl WowsApp {
 
         let website_card = Self::card(
             i18n::t("ProjectWebsiteCardHeader.Text"),
-            Some(PROJECT_WEBSITE.to_string()),
+            None,
             Some(gpui_kit::assets::IconName::Globe),
-            div().flex().child(
-                Button::new("open-website")
-                    .outline()
-                    .label(i18n::t("OpenProjectWebsiteButton.Content"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_external(PROJECT_WEBSITE, "Status/OpenProjectWebsiteFailed", window, cx);
-                    })),
-            ),
+            v_flex()
+                .items_start()
+                .gap_2()
+                .child(
+                    Link::new("website-url-link")
+                        .child(PROJECT_WEBSITE)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_external(
+                                PROJECT_WEBSITE,
+                                "Status/OpenProjectWebsiteFailed",
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+                .child(
+                    Button::new("open-website")
+                        .outline()
+                        .label(i18n::t("OpenProjectWebsiteButton.Content"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_external(
+                                PROJECT_WEBSITE,
+                                "Status/OpenProjectWebsiteFailed",
+                                window,
+                                cx,
+                            );
+                        })),
+                ),
             cx,
         );
 
         let repo_card = Self::card(
             i18n::t("ProjectRepositoryCardHeader.Text"),
-            Some(PROJECT_REPOSITORY.to_string()),
+            None,
             Some(gpui_kit::assets::IconName::GitBranch),
-            div().flex().child(
-                Button::new("open-repository")
-                    .outline()
-                    .label(i18n::t("OpenProjectRepositoryButton.Content"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_external(PROJECT_REPOSITORY, "Status/OpenProjectRepositoryFailed", window, cx);
-                    })),
-            ),
+            v_flex()
+                .items_start()
+                .gap_2()
+                .child(
+                    Link::new("repo-url-link")
+                        .child(PROJECT_REPOSITORY)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_external(
+                                PROJECT_REPOSITORY,
+                                "Status/OpenProjectRepositoryFailed",
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+                .child(
+                    Button::new("open-repository")
+                        .outline()
+                        .label(i18n::t("OpenProjectRepositoryButton.Content"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_external(
+                                PROJECT_REPOSITORY,
+                                "Status/OpenProjectRepositoryFailed",
+                                window,
+                                cx,
+                            );
+                        })),
+                ),
             cx,
         );
 
@@ -97,7 +137,10 @@ impl WowsApp {
             i18n::t("AppVersionCardHeader.Text"),
             None,
             Some(gpui_kit::assets::IconName::Info),
-            div().text_sm().text_color(muted_fg).child(env!("CARGO_PKG_VERSION")),
+            Label::new(env!("CARGO_PKG_VERSION"))
+                .text_sm()
+                .text_color(muted_fg)
+                .selectable(true),
             cx,
         );
 

@@ -372,7 +372,7 @@ impl WowsApp {
             .child(step_body)
     }
 
-    pub(super) fn render_confirm_step(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_confirm_step(&self, cx: &mut Context<Self>) -> GroupBox {
         let muted_fg = cx.theme().muted_foreground;
         let selected: Vec<ImeItem> = self
             .input_methods

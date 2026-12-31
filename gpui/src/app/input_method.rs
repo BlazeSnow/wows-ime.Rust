@@ -373,7 +373,7 @@ impl WowsApp {
             .collect()
     }
 
-    pub(super) fn render_ime_step(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_ime_step(&self, cx: &mut Context<Self>) -> GroupBox {
         let theme = cx.theme();
         let border_color = theme.border;
         let muted_fg = theme.muted_foreground;

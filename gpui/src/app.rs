@@ -22,16 +22,20 @@ use gpui_kit::component::{
     checkbox::Checkbox,
     dialog::{DialogButtonProps, DialogFooter},
     form::{Field, Form},
+    group_box::{GroupBox, GroupBoxVariants},
     input::{Input, InputState},
+    label::Label,
+    link::Link,
     notification::{Notification, NotificationDelivery},
     radio::Radio,
+    scroll::ScrollableElement,
     select::{Select, SelectEvent, SelectState},
     separator::Separator,
-    sidebar::{Sidebar, SidebarMenu, SidebarMenuItem},
+    sidebar::{Sidebar, SidebarFooter, SidebarMenu, SidebarMenuItem},
     stepper::{Stepper, StepperItem},
     table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow},
     tag::Tag,
-    ActiveTheme, Disableable, Icon, IndexPath, Sizable, Theme, TitleBar, WindowExt,
+    ActiveTheme, Disableable, Icon, IndexPath, Sizable, Theme, TitleBar, WindowExt, h_flex, v_flex,
 };
 use gpui_kit::*;
 
@@ -332,42 +336,30 @@ impl WowsApp {
         icon: Option<gpui_kit::assets::IconName>,
         content: impl IntoElement,
         cx: &App,
-    ) -> Div {
+    ) -> GroupBox {
         let theme = cx.theme();
-        let mut card = div()
-            .flex()
-            .flex_col()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
-            .p_4()
-            .gap_3()
-            .child({
-                let mut row = div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_base()
-                    .font_weight(FontWeight::MEDIUM);
-                if let Some(icon) = icon {
-                    row = row.child(
-                        gpui_kit::component::Icon::new(icon)
-                            .size_4()
-                            .text_color(theme.muted_foreground),
-                    );
-                }
-                row.child(title)
-            });
+        let mut header = h_flex()
+            .items_center()
+            .gap_2()
+            .text_base()
+            .font_weight(FontWeight::MEDIUM);
+        if let Some(icon) = icon {
+            header = header.child(Icon::new(icon).size_4().text_color(theme.muted_foreground));
+        }
+        header = header.child(title);
+
+        let mut body = v_flex().gap_3().child(header);
         if let Some(hint) = hint {
-            card = card.child(
-                div()
+            body = body.child(
+                Label::new(hint)
+                    .w_full()
                     .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(hint),
+                    .text_color(theme.muted_foreground),
             );
         }
-        card.child(content)
+        body = body.child(content.into_any_element());
+
+        GroupBox::new().outline().child(body)
     }
 }
 
@@ -383,6 +375,18 @@ impl Render for WowsApp {
             .w(px(180.))
             .collapsible(false)
             .collapsed(false)
+            .footer(
+                SidebarFooter::new().child(
+                    div()
+                        .w_full()
+                        .text_center()
+                        .child(
+                            Label::new(env!("CARGO_PKG_VERSION"))
+                                .text_xs()
+                                .text_color(theme.muted_foreground),
+                        ),
+                ),
+            )
             .child(
                 SidebarMenu::new()
                     .child(
@@ -438,15 +442,15 @@ impl Render for WowsApp {
                     .child(sidebar)
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .p_5()
+                            .child(content)
+                            .overflow_y_scrollbar()
                             .id(match self.page {
                                 Page::Home => "home-scroll",
                                 Page::Settings => "settings-scroll",
-                            })
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_y_scroll()
-                            .p_5()
-                            .child(content),
+                            }),
                     ),
             )
     }
