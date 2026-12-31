@@ -75,6 +75,7 @@
   "Status/OpenProjectRepositoryFailed": "ソフトウェアリポジトリを開けませんでした。",
   "Status/ScanCompletedNoImeWithWarning": "スキャン完了。IMEが見つかりませんでした。TSFエラー：{0}",
   "Status/ScanCompletedWithCount": "スキャン完了。{0} 個のIMEが見つかりました。",
+  "Status/ScanningIme": "入力方式をスキャンしています…",
   "Tsf/CoInitializeFailed": "CoInitializeEx に失敗しました: {0}",
   "Tsf/CreateProfilesObjectFailed": "TF_InputProcessorProfiles COM オブジェクトを作成できません。",
   "Tsf/GetLanguageListFailed": "GetLanguageList に失敗しました: {0}",

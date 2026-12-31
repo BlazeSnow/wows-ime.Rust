@@ -326,7 +326,7 @@ impl WowsApp {
                 "write-config-btn".to_string(),
                 Button::new("write-config")
                     .primary()
-                    .disabled(self.write_in_flight || self.prepare_in_flight)
+                    .loading(self.write_in_flight || self.prepare_in_flight)
                     .label(i18n::t("WriteConfigButton.Content"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.prepare_write(window, cx);

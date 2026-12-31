@@ -201,11 +201,8 @@ impl WowsApp {
     }
 
     pub(super) fn render_game_path_step(&self, cx: &mut Context<Self>) -> GroupBox {
-        let theme = cx.theme();
-        let border_color = theme.border;
-        let muted_fg = theme.muted_foreground;
-        let row_hover_bg = theme.list_hover;
-        let mut list = div().flex().flex_col().gap_2();
+        let muted_fg = cx.theme().muted_foreground;
+        let mut list = v_flex().gap_2();
 
         for (index, option) in self.game_paths.iter().enumerate() {
             let row_path = option.path.clone();
@@ -213,8 +210,6 @@ impl WowsApp {
             let radio_id = ElementId::Name(format!("game-path-{index}").into());
             let radio_path = option.path.clone();
 
-            // 只让外层 Stateful 行承担 hover / cursor / 点击，内部文本不放 id 避免嵌套交互目标抢 hover；
-            // Radio 单独包一层拦截冒泡，防止点圆圈与整行点击叠加。
             let radio_cell = div()
                 .id(ElementId::Name(
                     format!("game-path-radio-wrap-{index}").into(),
@@ -230,13 +225,12 @@ impl WowsApp {
                         })),
                 );
 
-            let text_cell = div()
-                .flex_1()
+            let mut content_row = h_flex()
+                .w_full()
                 .min_w_0()
-                .overflow_hidden()
-                .flex()
                 .items_center()
                 .gap_3()
+                .child(radio_cell)
                 .child(
                     div()
                         .flex_shrink_1()
@@ -257,40 +251,41 @@ impl WowsApp {
                         .child(option.path.clone()),
                 );
 
-            let mut row = div()
-                .id(ElementId::Name(format!("game-path-row-{index}").into()))
-                .debug_selector(move || format!("game-path-row-{index}"))
-                .flex()
-                .items_center()
-                .gap_3()
-                .rounded_lg()
-                .border_1()
-                .border_color(border_color)
-                .px_3()
-                .py_2()
-                .cursor_pointer()
-                .hover(|style| style.bg(row_hover_bg))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.select_game_path(&row_path, window, cx);
-                }))
-                .child(radio_cell)
-                .child(text_cell);
-
             if option.is_custom {
                 let option_to_delete = option.clone();
-                row = row.child(with_debug_tag(
-                    format!("delete-path-btn-{index}"),
-                    Button::new(ElementId::Name(format!("delete-path-{index}").into()))
-                        .ghost()
-                        .xsmall()
-                        .label(i18n::t("DeleteCustomGamePathButtonTemplate.Content"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.request_delete_game_path(option_to_delete.clone(), window, cx);
-                        })),
-                ));
+                content_row = content_row.child(
+                    div().flex_shrink_0().child(with_debug_tag(
+                        format!("delete-path-btn-{index}"),
+                        Button::new(ElementId::Name(format!("delete-path-{index}").into()))
+                            .ghost()
+                            .xsmall()
+                            .label(i18n::t("DeleteCustomGamePathButtonTemplate.Content"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.request_delete_game_path(
+                                    option_to_delete.clone(),
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    )),
+                );
             }
-            list = list.child(row);
+
+            list = list.child(
+                ListItem::new(ElementId::Name(format!("game-path-row-{index}").into()))
+                    .debug_selector(move || format!("game-path-row-{index}"))
+                    .rounded_lg()
+                    .px_3()
+                    .py_2()
+                    .text_sm()
+                    .selected(is_selected)
+                    .accessibility_label(option.display_name.clone())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.select_game_path(&row_path, window, cx);
+                    }))
+                    .child(content_row),
+            );
         }
 
         let buttons = div()

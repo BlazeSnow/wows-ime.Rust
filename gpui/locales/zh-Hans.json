@@ -75,6 +75,7 @@
   "Status/OpenProjectRepositoryFailed": "打开软件仓库失败。",
   "Status/ScanCompletedNoImeWithWarning": "扫描完成，未发现输入法。TSF错误：{0}",
   "Status/ScanCompletedWithCount": "扫描完成，共发现 {0} 个输入法。",
+  "Status/ScanningIme": "正在扫描输入法…",
   "Tsf/CoInitializeFailed": "CoInitializeEx 失败: {0}",
   "Tsf/CreateProfilesObjectFailed": "无法创建 TF_InputProcessorProfiles COM 对象。",
   "Tsf/GetLanguageListFailed": "GetLanguageList 失败: {0}",

@@ -75,6 +75,7 @@
   "Status/OpenProjectRepositoryFailed": "開啟軟體倉庫失敗。",
   "Status/ScanCompletedNoImeWithWarning": "掃描完成，未發現輸入法。TSF錯誤：{0}",
   "Status/ScanCompletedWithCount": "掃描完成，共發現 {0} 個輸入法。",
+  "Status/ScanningIme": "正在掃描輸入法…",
   "Tsf/CoInitializeFailed": "CoInitializeEx 失敗: {0}",
   "Tsf/CreateProfilesObjectFailed": "無法建立 TF_InputProcessorProfiles COM 物件。",
   "Tsf/GetLanguageListFailed": "GetLanguageList 失敗: {0}",

@@ -374,26 +374,22 @@ impl WowsApp {
     }
 
     pub(super) fn render_ime_step(&self, cx: &mut Context<Self>) -> GroupBox {
-        let theme = cx.theme();
-        let border_color = theme.border;
-        let muted_fg = theme.muted_foreground;
-        let row_hover_bg = theme.list_hover;
+        let muted_fg = cx.theme().muted_foreground;
         let selected_count = self.selected_ime_count();
         let total = self.input_methods.len();
         let all_selected = total > 0 && selected_count == total;
 
-        let header = div()
-            .flex()
+        let header = h_flex()
+            .w_full()
             .items_center()
             .gap_3()
             .px_3()
             .text_sm()
             .text_color(muted_fg)
             .child(
-                div()
+                h_flex()
                     .flex_1()
                     .min_w_0()
-                    .flex()
                     .items_center()
                     .gap_2()
                     .child(
@@ -412,24 +408,41 @@ impl WowsApp {
                     .child(i18n::t("ImeTableHeaderName.Text")),
             )
             .child(
-                div()
-                    .w(px(180.))
-                    .child(i18n::t("ImeTableHeaderCategory.Text")),
-            )
-            .child(div().w(px(96.)).child(i18n::t("ImeTableHeaderAction.Text")));
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .w(px(180.))
+                            .flex_shrink_0()
+                            .child(i18n::t("ImeTableHeaderCategory.Text")),
+                    )
+                    .child(
+                        div()
+                            .w(px(96.))
+                            .flex_shrink_0()
+                            .child(i18n::t("ImeTableHeaderAction.Text")),
+                    ),
+            );
 
-        let mut rows = div()
-            .id("ime-list-scroll")
-            .flex()
-            .flex_col()
-            .gap_2()
-            .max_h(px(384.))
-            .overflow_y_scroll();
+        let mut rows = v_flex().gap_1();
+        if self.input_methods.is_empty() && self.scan_in_flight {
+            rows = rows.child(
+                h_flex()
+                    .w_full()
+                    .justify_center()
+                    .gap_2()
+                    .py_8()
+                    .text_color(muted_fg)
+                    .child(Spinner::new())
+                    .child(i18n::t("Status/ScanningIme")),
+            );
+        }
         for (index, item) in self.input_methods.iter().enumerate() {
             let name_for_checkbox = item.display_name.clone();
             let name_for_row_toggle = item.display_name.clone();
 
-            // Checkbox 不阻止点击冒泡：单独包一层拦截，避免与整行点击叠加造成切换两次
             let checkbox_cell = div()
                 .id(ElementId::Name(format!("ime-check-wrap-{index}").into()))
                 .debug_selector(move || format!("ime-check-wrap-{index}"))
@@ -449,10 +462,9 @@ impl WowsApp {
                         })),
                 );
 
-            let mut name_area = div()
+            let mut name_area = h_flex()
                 .flex_1()
                 .min_w_0()
-                .flex()
                 .items_center()
                 .gap_2()
                 .child(checkbox_cell)
@@ -475,10 +487,10 @@ impl WowsApp {
                 .map(|select| Select::new(select).small().w_full().into_any_element())
                 .unwrap_or_else(|| div().into_any_element());
 
-            let mut action_cell = div().w(px(96.)).flex().justify_end();
+            let mut action_content = div().w_full().flex().justify_end();
             if item.is_custom {
                 let option_for_dialog = item.clone();
-                action_cell = action_cell.child(with_debug_tag(
+                action_content = action_content.child(with_debug_tag(
                     format!("delete-ime-btn-{index}"),
                     Button::new(ElementId::Name(format!("delete-ime-{index}").into()))
                         .ghost()
@@ -491,19 +503,14 @@ impl WowsApp {
             }
 
             rows = rows.child(
-                div()
-                    .id(ElementId::Name(format!("ime-row-{index}").into()))
+                ListItem::new(ElementId::Name(format!("ime-row-{index}").into()))
                     .debug_selector(move || format!("ime-row-{index}"))
-                    .flex()
-                    .items_center()
-                    .gap_3()
                     .rounded_lg()
-                    .border_1()
-                    .border_color(border_color)
                     .px_3()
                     .py_2()
-                    .cursor_pointer()
-                    .hover(|style| style.bg(row_hover_bg))
+                    .text_sm()
+                    .selected(item.is_selected)
+                    .accessibility_label(item.display_name.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         for item in &mut this.input_methods {
                             if item.display_name == name_for_row_toggle {
@@ -512,26 +519,53 @@ impl WowsApp {
                         }
                         cx.notify();
                     }))
-                    .child(name_area)
                     .child(
-                        div()
-                            .id(ElementId::Name(format!("ime-select-cell-{index}").into()))
-                            .debug_selector(move || format!("ime-select-cell-{index}"))
-                            .w(px(180.))
-                            .on_click(|_, _, cx| cx.stop_propagation())
-                            .child(select_element),
-                    )
-                    .child(
-                        div()
-                            .id(ElementId::Name(format!("ime-action-cell-{index}").into()))
-                            .on_click(|_, _, cx| cx.stop_propagation())
-                            .child(action_cell),
+                        h_flex()
+                            .w_full()
+                            .min_w_0()
+                            .items_center()
+                            .gap_3()
+                            .child(name_area)
+                            .child(
+                                h_flex()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .id(ElementId::Name(
+                                                format!("ime-select-cell-{index}").into(),
+                                            ))
+                                            .debug_selector(move || {
+                                                format!("ime-select-cell-{index}")
+                                            })
+                                            .w(px(180.))
+                                            .flex_shrink_0()
+                                            .on_click(|_, _, cx| cx.stop_propagation())
+                                            .child(select_element),
+                                    )
+                                    .child(
+                                        div()
+                                            .id(ElementId::Name(
+                                                format!("ime-action-cell-{index}").into(),
+                                            ))
+                                            .w(px(96.))
+                                            .flex_shrink_0()
+                                            .on_click(|_, _, cx| cx.stop_propagation())
+                                            .child(action_content),
+                                    ),
+                            ),
                     ),
             );
         }
 
-        let buttons = div()
-            .flex()
+        let rows = rows
+            .max_h(px(384.))
+            .h_auto()
+            .overflow_y_scrollbar()
+            .id("ime-list-scroll");
+
+        let buttons = h_flex()
             .gap_2()
             .child(with_debug_tag(
                 "add-custom-ime-btn".to_string(),
@@ -547,7 +581,7 @@ impl WowsApp {
                 "rescan-ime-btn".to_string(),
                 Button::new("rescan-ime")
                     .outline()
-                    .disabled(self.scan_in_flight)
+                    .loading(self.scan_in_flight)
                     .icon(gpui_kit::assets::IconName::RefreshCw)
                     .label(i18n::t("RefreshImeButton.Content"))
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -560,9 +594,7 @@ impl WowsApp {
             i18n::t("ImeSectionTitle.Text"),
             None,
             None,
-            div()
-                .flex()
-                .flex_col()
+            v_flex()
                 .gap_3()
                 .child(header)
                 .child(rows)
